@@ -47,6 +47,11 @@
             android:grantUriPermissions="true" />
 
         <activity
+            android:name="io.github.crashedsystem.sdir.PropertiesActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|density" />
+
+        <activity
             android:name="io.github.crashedsystem.sdir.MarkdownActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|density" />

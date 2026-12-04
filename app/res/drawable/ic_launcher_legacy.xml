@@ -1,16 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pre-26 launcher icon: the same art, full bleed, because an older launcher applies no mask
-     and a safe zone would leave it looking small. -->
+<!-- Pre-26 icon: the same art, scaled up a little because an older launcher applies no mask
+     and the safe zone would leave it looking small on the home screen. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="48dp"
-    android:height="48dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#FF121A24" android:pathData="M0,0 H108 V108 H0 Z" />
     <path android:fillColor="#FF3F8AE0"
-        android:pathData="M14,29 L43,29 A6,6 0 0,1 48.5,31.8 L52.2,38 L94,38 A6,6 0 0,1 100,44 L100,79 A6,6 0 0,1 94,85 L14,85 A6,6 0 0,1 8,79 L8,35 A6,6 0 0,1 14,29 Z" />
+        android:pathData="M30,29 L52,29 A5.5,5.5 0 0,1 57,31.6 L60.3,37 L86,37 A5.5,5.5 0 0,1 91.5,42.5 L91.5,72 A5.5,5.5 0 0,1 86,77.5 L30,77.5 A5.5,5.5 0 0,1 24.5,72 L24.5,34.5 A5.5,5.5 0 0,1 30,29 Z" />
     <path android:fillColor="#FF6FB2F2"
-        android:pathData="M8,51 L100,51 L100,79 A6,6 0 0,1 94,85 L14,85 A6,6 0 0,1 8,79 Z" />
+        android:pathData="M24.5,48 L91.5,48 L91.5,72 A5.5,5.5 0 0,1 86,77.5 L30,77.5 A5.5,5.5 0 0,1 24.5,72 Z" />
     <path android:fillColor="#FF14324F"
-        android:pathData="M19,57 H27 V65 H19 Z M32,58.5 H92 V63 H32 Z M19,70 H27 V78 H19 Z M32,71.5 H70 V76 H32 Z" />
+        android:pathData="M31,54 H37 V60 H31 Z M40.5,55 H86 V59 H40.5 Z M31,65 H37 V71 H31 Z M40.5,66 H70 V70 H40.5 Z" />
 </vector>

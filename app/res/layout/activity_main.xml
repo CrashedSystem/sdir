@@ -176,6 +176,58 @@
                 android:visibility="gone" />
         </FrameLayout>
 
+        <!-- Paste bar: appears only while the clipboard holds something, and says what will
+             happen. This is the whole of the cut/copy/paste model on screen. -->
+        <LinearLayout
+            android:id="@+id/pasteBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:background="@color/sel"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/pasteHint"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/fg"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:text="" />
+
+            <TextView
+                android:id="@+id/pasteCancel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="취소"
+                android:textColor="@color/fg_dim"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/pasteGo"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="붙여넣기"
+                android:textColor="@color/accent"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- Status bar: the same line a Finder window has at the bottom. -->
         <LinearLayout
             android:layout_width="match_parent"

@@ -906,9 +906,29 @@ fn usage_response(config: &Config, req: &Request) -> Response {
     Response::ok(json!({
         "path": json_path(&path),
         "bytes": size,
+        "human": human_size(size),
         "files": files,
         "dirs": dirs,
     }))
+}
+
+/// 1536 -> "1.5 KB". Base 1024, one decimal, matching what the app shows in a row.
+fn human_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let units = ["KB", "MB", "GB", "TB"];
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit < units.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if value >= 100.0 {
+        format!("{value:.0} {}", units[unit])
+    } else {
+        format!("{value:.1} {}", units[unit])
+    }
 }
 
 fn dir_usage(path: &Path, depth_left: u32) -> (u64, u64, u64) {

@@ -1,16 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-    Themed-icon layer: one solid color, with the file rows cut out. Even-odd fill is what makes
-    the rows appear as holes; drawing them in a second color would collapse into the first when
-    Android tints the layer.
--->
+<!-- Themed-icon layer: one solid color with the rows cut out. Even-odd fill makes the rows
+     holes; drawing them in a second color would collapse into the first when Android tints. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
     <path
         android:fillColor="#FF000000"
         android:fillType="evenOdd"
-        android:pathData="M22,33 L45,33 A5.5,5.5 0 0,1 50,35.6 L53.4,41 L86,41 A5.5,5.5 0 0,1 91.5,46.5 L91.5,75 A5.5,5.5 0 0,1 86,80.5 L22,80.5 A5.5,5.5 0 0,1 16.5,75 L16.5,38.5 A5.5,5.5 0 0,1 22,33 Z M25,57 H31 V63 H25 Z M36,58 H84 V62 H36 Z M25,68.5 H31 V74.5 H25 Z M36,69.5 H68 V73.5 H36 Z" />
+        android:pathData="M27.5,34 L48,34 A5,5 0 0,1 52.5,36.3 L55.6,41 L80.5,41 A5,5 0 0,1 85.5,46 L85.5,72 A5,5 0 0,1 80.5,77 L27.5,77 A5,5 0 0,1 22.5,72 L22.5,39 A5,5 0 0,1 27.5,34 Z M29,56 H34.5 V61.5 H29 Z M38,56.8 H79 V60.8 H38 Z M29,66.5 H34.5 V72 H29 Z M38,67.3 H66 V71.3 H38 Z" />
 </vector>

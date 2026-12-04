@@ -61,6 +61,7 @@ final class Api {
         boolean symlink;
         String target;
         String preview;
+        int mode;
 
         boolean isDir() {
             return "dir".equals(kind);
@@ -80,6 +81,8 @@ final class Api {
             e.symlink = o.optBoolean("symlink");
             e.target = o.isNull("target") ? null : o.optString("target", null);
             e.preview = o.optString("preview", "none");
+            // The daemon sends mode as a number; JSON has no octal, so it arrives in decimal.
+            e.mode = o.optInt("mode");
             return e;
         }
     }
@@ -236,6 +239,11 @@ final class Api {
             }
             throw e;
         }
+    }
+
+    /** Recursive size of a folder. Slow enough that the caller must not block a screen on it. */
+    JSONObject usage(String path) throws IOException {
+        return get("/api/usage", "path", path);
     }
 
     JSONObject health() throws IOException {

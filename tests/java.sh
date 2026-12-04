@@ -31,14 +31,15 @@ mkdir -p "$OUT"
 # and run for real. Markdown.java (the span builder) is deliberately not here: android.jar is
 # a stub on the JVM and every method throws.
 javac -d "$OUT" -encoding UTF-8 -nowarn \
-  "$SRC/Trail.java" "$SRC/BackSteps.java" "$SRC/MarkdownParser.java" \
+  "$SRC/Trail.java" "$SRC/BackSteps.java" "$SRC/MarkdownParser.java" "$SRC/Clipboard.java" \
   "$TEST" \
   "$ROOT/tests/java/io/github/crashedsystem/sdir/BackStepsTest.java" \
   "$ROOT/tests/java/io/github/crashedsystem/sdir/MarkdownTest.java" \
+  "$ROOT/tests/java/io/github/crashedsystem/sdir/ClipboardTest.java" \
   2>&1 | head -20 || exit 1
 
 fail=0
-for test in TrailTest BackStepsTest MarkdownTest; do
+for test in TrailTest BackStepsTest MarkdownTest ClipboardTest; do
   echo "-- $test --"
   # android.jar on the runtime classpath too: the span classes are real declarations even
   # though their methods throw, which is enough for getSpans and toString.

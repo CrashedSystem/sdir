@@ -71,6 +71,10 @@ public final class MainActivity extends Activity {
     private boolean drawerOpen;
     /** False when the current folder is inside a read-only root (the Termux data directory). */
     private boolean writableHere = true;
+    /** Files waiting for a folder to be pasted into. Lives as long as the screen does. */
+    private final Clipboard clipboard = new Clipboard();
+    private View pasteBar;
+    private TextView pasteHint;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,6 +100,13 @@ public final class MainActivity extends Activity {
         scratch = findViewById(R.id.scratch);
         btnView = findViewById(R.id.btnView);
         drawerInfo = findViewById(R.id.drawerInfo);
+        pasteBar = findViewById(R.id.pasteBar);
+        pasteHint = findViewById(R.id.pasteHint);
+        findViewById(R.id.pasteGo).setOnClickListener(v -> paste());
+        findViewById(R.id.pasteCancel).setOnClickListener(v -> {
+            clipboard.clear();
+            updatePasteBar();
+        });
 
         adapter = new EntryAdapter();
         list.setAdapter(adapter);
@@ -421,6 +432,7 @@ public final class MainActivity extends Activity {
                     applyLayout();
                     updateWritable(listing.path);
                     updateStatus(listing);
+                    updatePasteBar();
                     refreshSelectionUi();
                     loadPlaces();
                     if (!listing.entries.isEmpty()) {
@@ -880,11 +892,17 @@ public final class MainActivity extends Activity {
                                     : "여러 항목에 한 번에 적용됩니다")
                             : "읽기 전용 폴더입니다");
             if (writableHere) {
-                sheet.item("move", "이동", "다른 폴더로 옮기기", R.drawable.ic_folder_blue)
-                        .item("rename", "이름 변경", null, R.drawable.ic_doc_text);
+                sheet.item("cut", "잘라내기", "다른 폴더에 붙여넣기", R.drawable.ic_cut);
+            }
+            sheet.item("copy", "복사", "다른 폴더에 붙여넣기", R.drawable.ic_copy);
+            if (writableHere && selected == 1) {
+                sheet.item("rename", "이름 변경", null, R.drawable.ic_doc_text);
             }
             if (selected == 1) {
-                sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_doc_code);
+                sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_doc_code)
+                        .item("info", "속성", null, R.drawable.ic_info);
+            } else {
+                sheet.item("info", "속성", selected + "개", R.drawable.ic_info);
             }
             if (writableHere) {
                 sheet.danger("delete", "삭제", R.drawable.ic_delete);
@@ -892,7 +910,9 @@ public final class MainActivity extends Activity {
             sheet.item("clear", "선택 해제", null, R.drawable.ic_view_list);
             sheet.show(id -> {
                 switch (id) {
-                    case "move": promptMove(); break;
+                    case "cut": pickUp(Clipboard.Mode.CUT); break;
+                    case "copy": pickUp(Clipboard.Mode.COPY); break;
+                    case "info": showProperties(); break;
                     case "rename": promptRename(); break;
                     case "edit": promptEditSelected(); break;
                     case "delete": confirmDelete(); break;
@@ -910,6 +930,9 @@ public final class MainActivity extends Activity {
                 .item("mkdir", writableHere ? "새 폴더" : "새 폴더 (읽기 전용)",
                         R.drawable.ic_folder_blue)
                 .item("mkfile", "새 파일", R.drawable.ic_doc_text)
+                .item("selectAll", "전체 선택", adapter.items().size() + "개",
+                        R.drawable.ic_check)
+                .item("info", "이 폴더의 속성", null, R.drawable.ic_info)
                 .item("sort", "정렬", sortLabel(prefs.sort()) + " 순", R.drawable.ic_sort)
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
                         null, R.drawable.ic_eye)
@@ -917,6 +940,8 @@ public final class MainActivity extends Activity {
                 .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
                 .show(id -> {
                     switch (id) {
+                        case "selectAll": selectAll(); break;
+                        case "info": showProperties(); break;
                         case "mkdir":
                             if (!writableHere) {
                                 toast("읽기 전용 폴더입니다");
@@ -938,6 +963,136 @@ public final class MainActivity extends Activity {
                         default: break;
                     }
                 });
+    }
+
+    /**
+     * Put something on the clipboard and show the bar that says so.
+     *
+     * <p>Nothing is moved yet: the files go where they go at paste time, so backing out costs
+     * nothing. That is the whole reason cut and copy share one path.
+     */
+    /** Select every row, so "delete these thirty files" is two taps rather than thirty. */
+    private void selectAll() {
+        if (tilesVisible()) {
+            for (Api.Entry entry : activeTiles().items()) {
+                if (!activeTiles().isSelected(entry)) {
+                    activeTiles().toggle(entry);
+                }
+            }
+        } else {
+            for (Api.Entry entry : adapter.items()) {
+                if (!adapter.isSelected(entry)) {
+                    adapter.toggle(entry);
+                }
+            }
+        }
+        refreshSelectionUi();
+    }
+
+    /**
+     * Open the properties screen for the selection.
+     *
+     * <p>One entry opens that entry; several open the folder's own sheet with the count, because
+     * "properties of three files" is a different question (total size) and answering it with
+     * the first file's would be wrong.
+     */
+    private void showProperties() {
+        List<String> paths = selectedPaths();
+        boolean single = paths.size() == 1;
+        String path = single ? paths.get(0) : currentPath;
+        boolean isDir = true;
+        if (single) {
+            for (Api.Entry entry : adapter.items()) {
+                if (entry.path.equals(path)) {
+                    isDir = entry.isDir();
+                    break;
+                }
+            }
+        }
+        Intent intent = new Intent(this, PropertiesActivity.class);
+        intent.putExtra(PropertiesActivity.EXTRA_PATH, path);
+        intent.putExtra(PropertiesActivity.EXTRA_NAME,
+                single ? Fmt.baseName(path) : Fmt.baseName(currentPath));
+        intent.putExtra(PropertiesActivity.EXTRA_IS_DIR, isDir);
+        intent.putExtra(PropertiesActivity.EXTRA_PORT, prefs.port());
+        intent.putExtra(PropertiesActivity.EXTRA_TOKEN, prefs.token());
+        startActivity(intent);
+    }
+
+    private void pickUp(Clipboard.Mode mode) {
+        List<String> paths = selectedPaths();
+        if (paths.isEmpty()) {
+            return;
+        }
+        clipboard.set(mode, paths);
+        clearSelection();
+        updatePasteBar();
+        toast(mode == Clipboard.Mode.CUT
+                ? paths.size() + "개를 잘라냈습니다. 폴더로 이동해 붙여넣으세요."
+                : paths.size() + "개를 복사했습니다. 폴더로 이동해 붙여넣으세요.");
+    }
+
+    private void updatePasteBar() {
+        boolean show = clipboard.has();
+        pasteBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            return;
+        }
+        String what = clipboard.isCut() ? "잘라낸" : "복사한";
+        String first = clipboard.count() == 1
+                ? Fmt.baseName(clipboard.paths().get(0))
+                : clipboard.count() + "개";
+        pasteHint.setText(what + " 항목 " + first + " → " + Fmt.baseName(currentPath));
+    }
+
+    /** Move or copy the clipboard into the folder on screen. */
+    private void paste() {
+        if (!clipboard.has()) {
+            return;
+        }
+        if (!writableHere) {
+            toast("읽기 전용 폴더에는 붙여넣을 수 없습니다");
+            return;
+        }
+        List<String> targets = clipboard.paths();
+        boolean cut = clipboard.isCut();
+        String destination = currentPath;
+        Io.write(() -> {
+            int done = 0;
+            List<String> failed = new ArrayList<>();
+            for (String path : targets) {
+                try {
+                    api.copyOrMove(path, destination, cut);
+                    done++;
+                } catch (Exception e) {
+                    failed.add(Fmt.baseName(path) + ": " + e.getMessage());
+                }
+            }
+            return new Object[]{done, failed};
+        }, result -> {
+            int done = (Integer) result[0];
+            @SuppressWarnings("unchecked")
+            List<String> failed = (List<String>) result[1];
+            clipboard.prune(p -> {
+                try {
+                    api.stat(p);
+                    return true;
+                } catch (Exception e) {
+                    return false;
+                }
+            });
+            updatePasteBar();
+            load(currentPath, true);
+            if (failed.isEmpty()) {
+                toast(done + "개를 " + (cut ? "옮겼습니다" : "붙여넣었습니다"));
+            } else {
+                new AlertDialog.Builder(this, R.style.DialogTheme)
+                        .setTitle(failed.size() + "개를 붙여넣지 못했습니다")
+                        .setMessage(failed.get(0))
+                        .setPositiveButton("확인", null)
+                        .show();
+            }
+        }, error -> showError("붙여넣을 수 없습니다", error));
     }
 
     private void clearSelection() {
@@ -1067,29 +1222,6 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
-    private void promptMove() {
-        List<String> paths = selectedPaths();
-        if (paths.isEmpty()) {
-            return;
-        }
-        FolderPicker.pick(this, api, currentPath, destination -> {
-            if (destination == null) {
-                return;
-            }
-            List<String> targets = new ArrayList<>(paths);
-            Io.write(() -> {
-                for (String path : targets) {
-                    api.copyOrMove(path, destination, true);
-                }
-                return targets.size();
-            }, count -> {
-                clearSelection();
-                load(currentPath, true);
-                toast(count + "개를 옮겼습니다");
-            }, error -> showError("옮길 수 없습니다", error));
-        });
-    }
-
     private void promptEditSelected() {
         List<String> paths = selectedPaths();
         if (paths.size() != 1) {
@@ -1105,6 +1237,14 @@ public final class MainActivity extends Activity {
     }
 
     // ------------------------------------------------------------------ search
+
+    /** The root to search from: home when inside home, shared storage when inside it. */
+    private String searchRoot() {
+        if (currentPath != null && currentPath.startsWith("/storage/emulated/0")) {
+            return "/storage/emulated/0";
+        }
+        return "~";
+    }
 
     private void promptSearch() {
         EditText input = new EditText(this);
@@ -1129,10 +1269,17 @@ public final class MainActivity extends Activity {
         searchDialog.show();
     }
 
+    /**
+     * Search the whole tree, not the folder on screen.
+     *
+     * <p>Searching only the current folder is a filter, not a search: "where did I put that
+     * file" is the question, and the answer is rarely in the folder you happen to be standing
+     * in. The search runs from the outermost root that contains the current folder.
+     */
     private void runSearch(String query) {
         spinner.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
-        final String root = currentPath;
+        final String root = searchRoot();
         Io.read(() -> api.search(root, query, 400), results -> {
             spinner.setVisibility(View.GONE);
             searching = true;
