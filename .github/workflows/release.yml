@@ -56,6 +56,17 @@ jobs:
             echo "::warning::SDIR_KEYSTORE_B64 is not set; the release is signed with a throwaway key and will not update an existing install"
           else
             echo "keystore secret present (alias: ${SDIR_KEY_ALIAS:-<from keystore>})"
+            # `env:` on this step only reaches this step. The build runs in the next one, so the
+            # values have to be written to GITHUB_ENV - which was the bug: the secret was
+            # verified here and then never passed to app/build.sh, so every release was signed
+            # with a throwaway key and would not install over the previous one.
+            {
+              echo "SDIR_KEYSTORE_B64<<SDIR_EOF"
+              echo "$SDIR_KEYSTORE_B64"
+              echo "SDIR_EOF"
+              echo "SDIR_KEYSTORE_PASS=$SDIR_KEYSTORE_PASS"
+              echo "SDIR_KEY_ALIAS=$SDIR_KEY_ALIAS"
+            } >> "$GITHUB_ENV"
           fi
 
       - name: Build APK
