@@ -64,6 +64,7 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
         "/api/move" => return audit(req, copy_response(config, req, true)),
         "/api/delete" => return audit(req, delete_response(config, req)),
         "/api/usage" => return usage_response(config, req),
+        "/api/thumb" => return crate::thumb::route(config, req),
         other => other.to_string(),
     };
 
@@ -849,7 +850,7 @@ fn dir_usage(path: &Path, depth_left: u32) -> (u64, u64, u64) {
     (size, files, dirs)
 }
 
-fn io_error(path: &Path, e: std::io::Error) -> Response {
+pub fn io_error(path: &Path, e: std::io::Error) -> Response {
     let message = format!("{}: {e}", path.display());
     match e.kind() {
         std::io::ErrorKind::NotFound => Response::not_found(&message),

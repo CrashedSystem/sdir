@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.EditText;
+import android.widget.GridView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
@@ -39,8 +40,11 @@ public final class MainActivity extends Activity {
     private TokenBridge bridge;
     private Api api;
     private EntryAdapter adapter;
+    private GridAdapter gridAdapter;
+    private Thumbs thumbs;
 
     private ListView list;
+    private GridView grid;
     private View empty;
     private TextView emptyTitle;
     private TextView emptyHint;
@@ -62,6 +66,7 @@ public final class MainActivity extends Activity {
         bridge = new TokenBridge(this);
 
         list = findViewById(R.id.list);
+        grid = findViewById(R.id.grid);
         empty = findViewById(R.id.empty);
         emptyTitle = findViewById(R.id.emptyTitle);
         emptyHint = findViewById(R.id.emptyHint);
@@ -71,6 +76,15 @@ public final class MainActivity extends Activity {
 
         adapter = new EntryAdapter();
         list.setAdapter(adapter);
+
+        gridAdapter = new GridAdapter();
+        grid.setAdapter(gridAdapter);
+        grid.setOnItemClickListener(this::onGridClick);
+        grid.setOnItemLongClickListener((parent, view, position, id) -> {
+            gridAdapter.toggle(gridAdapter.get(position));
+            refreshSelectionUi();
+            return true;
+        });
         list.setOnItemClickListener(this::onRowClick);
         list.setOnItemLongClickListener((parent, view, position, id) -> {
             adapter.toggle(adapter.get(position));
@@ -92,6 +106,7 @@ public final class MainActivity extends Activity {
         if (!ensureToken()) {
             return;
         }
+        thumbs = new Thumbs(prefs.port(), prefs.token());
         load(currentPath);
     }
 
@@ -218,10 +233,12 @@ public final class MainActivity extends Activity {
                         adapter.clearSelection();
                     }
                     adapter.setItems(listing.entries);
+                    gridAdapter.setThumbs(thumbs);
+                    gridAdapter.setItems(listing.entries);
                     updateHeader(listing.name, listing.path, listing.dirs, listing.files);
                     updateEmpty(listing.entries.isEmpty());
                     refreshSelectionUi();
-                    list.setVisibility(View.VISIBLE);
+                    applyLayout();
                     // Only when there is a row to select: calling this on an empty list asks
                     // AbsListView for item 0's id and it indexes the adapter unconditionally.
                     if (!listing.entries.isEmpty()) {
@@ -291,6 +308,49 @@ public final class MainActivity extends Activity {
         openFile(entry);
     }
 
+    private void onGridClick(AdapterView<?> parent, View view, int position, long id) {
+        Api.Entry entry = gridAdapter.get(position);
+        if (gridAdapter.isSelecting()) {
+            gridAdapter.toggle(entry);
+            refreshSelectionUi();
+            return;
+        }
+        if (entry.isDir()) {
+            load(entry.path);
+            return;
+        }
+        openFile(entry);
+    }
+
+    /**
+     * Show the layout the user last chose, and only offer the grid when it would help: a
+     * grid of nine folders with no pictures is worse than the list.
+     */
+    private void applyLayout() {
+        boolean gridMode = prefs.grid() && hasImages();
+        grid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
+        list.setVisibility(gridMode ? View.GONE : View.VISIBLE);
+        // The empty state and the spinner sit above both, so nothing to do for them here.
+    }
+
+    private boolean hasImages() {
+        for (Api.Entry entry : adapter.items()) {
+            if ("image".equals(entry.preview)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void toggleLayout() {
+        if (!hasImages()) {
+            toast("이 폴더에는 미리 볼 사진이 없습니다");
+            return;
+        }
+        prefs.grid(!prefs.grid());
+        applyLayout();
+    }
+
     private void openFile(Api.Entry entry) {
         if ("none".equals(entry.preview) || "archive".equals(entry.preview)) {
             showInfo(entry);
@@ -344,6 +404,7 @@ public final class MainActivity extends Activity {
             m.add(0, 11, 1, "새 파일");
             m.add(0, 12, 2, "정렬: " + sortLabel(prefs.sort()));
             m.add(0, 13, 3, prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기");
+            m.add(0, 17, 3, prefs.grid() ? "목록으로 보기" : "격자로 보기");
             m.add(0, 14, 4, "새로고침");
             m.add(0, 15, 5, "루트로 이동");
             m.add(0, 16, 6, "연결 상태");
@@ -359,6 +420,7 @@ public final class MainActivity extends Activity {
                 case 11: promptNewFile(); return true;
                 case 12: cycleSort(); return true;
                 case 13: prefs.hidden(!prefs.hidden()); load(currentPath); return true;
+                case 17: toggleLayout(); return true;
                 case 14: load(currentPath, true); return true;
                 case 15: showRoots(); return true;
                 case 16: showConnection(); return true;

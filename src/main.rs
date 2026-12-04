@@ -7,6 +7,7 @@
 mod api;
 mod config;
 mod http;
+mod thumb;
 
 use std::fs;
 use std::io::{self, Read, Write};
