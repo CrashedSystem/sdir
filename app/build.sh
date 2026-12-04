@@ -164,14 +164,25 @@ if [ -z "${KS_ALIAS:-}" ] && [ -f "$KS" ]; then
     | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -1 || true)
 fi
 KS_ALIAS="${KS_ALIAS:-sdir}"
+
+# A keystore that cannot be opened with the password we are about to sign with is worse than
+# no keystore: signing fails with "password was incorrect", which says nothing about the cause.
+# This happens whenever KS_PASS changes or a keystore is copied in from elsewhere, so verify
+# once and regenerate rather than fail later.
+if [ -f "$KS" ] && ! "$KEYTOOL" -list -keystore "$KS" -storetype PKCS12 \
+    -storepass "$KS_PASS" >/dev/null 2>&1; then
+  echo "키스토어를 열 수 없습니다 — 새로 만듭니다: $KS" >&2
+  rm -f "$KS"
+fi
+
 if [ ! -f "$KS" ]; then
   # KeyStoreExplorer-style generation is overkill; keytool does the whole job.
-  # -storetype JKS, not the SDK default. JDK 21 creates PKCS12 by default, and PKCS12 ignores
-  # -keypass: it stores the key under the store password. That is fine for keytool and fails in
-  # apksigner, which asks for the key password separately. The Termux keytool and the CI one
-  # disagreed about the default, which is why this only broke in CI.
+  # -storetype PKCS12, stated rather than defaulted. JDK 21 creates PKCS12 and JDK 17 creates
+  # JKS, so the two keytools disagreed about what was on disk; and PKCS12 ignores -keypass,
+  # storing the key under the store password. apksigner is told the same type explicitly below,
+  # so neither end has to guess.
   "$KEYTOOL" -genkeypair \
-    -storetype JKS \
+    -storetype PKCS12 \
     -keystore "$KS" \
     -storepass "$KS_PASS" \
     -keypass "$KS_PASS" \
@@ -184,6 +195,23 @@ if [ ! -f "$KS" ]; then
   echo "서명 키 생성: $KS"
 fi
 
+# When signing fails, say what the keystore actually contains. apksigner reports only "password
+# was incorrect", which is true of four different mistakes: wrong store password, wrong key
+# password, wrong alias, or a keystore that is not what it claims.
+if ! "$APKSIGNER" sign --ks "$KS" --ks-type PKCS12 --ks-pass "pass:$KS_PASS" \
+  --key-pass "pass:$KS_PASS" \
+  --ks-key-alias "$KS_ALIAS" --min-sdk-version 26 --v2-signing-enabled true \
+  --v3-signing-enabled true --out "$OUT/sdir.apk" "$ALIGNED" 2>"$OUT/sign.err"; then
+  echo "서명 실패. 키스토어 상태:" >&2
+  "$KEYTOOL" -list -keystore "$KS" -storepass "$KS_PASS" >&2 2>&1 || true
+  echo "-- ks_type: $(head -c 4 "$KS" | od -An -tx1 | tr -d ' \n')" >&2
+  echo "-- alias:   ${KS_ALIAS}" >&2
+  echo "-- pass len: ${#KS_PASS}" >&2
+  cat "$OUT/sign.err" >&2
+  die "apksigner 실패"
+fi
+
+: <<'SIGN_OLD'
 "$APKSIGNER" sign \
   --ks "$KS" \
   --ks-pass "pass:$KS_PASS" \
@@ -194,6 +222,7 @@ fi
   --v3-signing-enabled true \
   --out "$OUT/sdir.apk" \
   "$ALIGNED"
+SIGN_OLD
 
 "$APKSIGNER" verify --min-sdk-version 26 "$OUT/sdir.apk" >/dev/null 2>&1 \
   || die "서명 검증 실패"

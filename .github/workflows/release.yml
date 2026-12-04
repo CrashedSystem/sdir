@@ -54,7 +54,11 @@ jobs:
           if [ -n "$KEYSTORE_B64" ]; then
             echo "$KEYSTORE_B64" | base64 -d > app/sdir.jks
             echo "KS_PASS=${KEYSTORE_PASS:-sdir}" >> "$GITHUB_ENV"
-            echo "release key restored"
+            echo "release key restored (must be PKCS12; see app/build.sh)"
+            # Fail early and clearly if the secret is the wrong format or password.
+            keytool -list -keystore app/sdir.jks -storetype PKCS12 \
+              -storepass "${KEYSTORE_PASS:-sickdir}" >/dev/null \
+              || { echo "::error::ANDROID_KEYSTORE_BASE64 is not a PKCS12 keystore, or the password is wrong"; exit 1; }
           else
             echo "no keystore secret; a build-time key will be generated"
           fi
