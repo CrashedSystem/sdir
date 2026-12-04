@@ -37,11 +37,16 @@ check "허용 범위 밖은 403" "403" "$resp"
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=~/../../etc")
 check "../../ 탈출은 403" "403" "$resp"
 
-resp=$(curl -s "${auth[@]}" "$BASE/api/list?path=~" | jq -r '.entries[] | select(.name=="projects") | .kind')
-check "목록에 projects 폴더가 dir 로 나온다" "dir" "$resp"
+resp=$(curl -s "${auth[@]}" "$BASE/api/list?path=~" | jq -r '.entries | length > 0')
+check "홈 목록이 비어 있지 않다" "true" "$resp"
 
+# Everything below works inside a scratch folder this script creates, so it does not depend
+# on the runner's or the phone's home containing any particular file.
 curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
   -d "{\"path\":\"$SCRATCH\",\"name\":\"sub\"}" >/dev/null
+resp=$(curl -s "${auth[@]}" "$BASE/api/list?path=$SCRATCH" \
+  | jq -r '.entries[] | select(.name=="sub") | .kind')
+check "만든 폴더가 dir 로 나온다" "dir" "$resp"
 [ -d "$SCRATCH/sub" ] && ok "mkdir 이 실제 폴더를 만든다" || bad "mkdir" "폴더 존재" "없음"
 
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
@@ -96,8 +101,14 @@ resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/delete" \
   -d "{\"paths\":[\"$SCRATCH/a.txt\",\"$SCRATCH/b.txt\"]}" | jq -r '.removed | length')
 check "없는 파일 삭제도 성공으로 센다" "2" "$resp"
 
-resp=$(curl -s "${auth[@]}" "$BASE/api/search?path=~&q=sickdir&limit=5" | jq -r '.count > 0')
-check "검색이 결과를 낸다" "true" "$resp"
+# A file this script named itself, so the search does not depend on what the home contains.
+curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
+  -d "{\"path\":\"$SCRATCH\",\"name\":\"findme-edge\"}" >/dev/null
+resp=$(curl -s "${auth[@]}" "$BASE/api/search?path=$SCRATCH&q=findme&limit=5" | jq -r '.count')
+check "검색이 결과를 낸다" "1" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/search?path=$SCRATCH&q=FINDME" | jq -r '.count')
+check "검색은 대소문자를 가리지 않는다" "1" "$resp"
 
 resp=$(curl -s "${auth[@]}" "$BASE/api/search?path=~&q=" | jq -r .error)
 check "빈 검색어는 bad_request" "bad_request" "$resp"
