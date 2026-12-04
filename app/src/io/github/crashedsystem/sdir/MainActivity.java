@@ -78,6 +78,10 @@ public final class MainActivity extends Activity {
     private Tab activeTab;
     private LinearLayout tabStrip;
     private View tabStripScroll;
+    private View searchBar;
+    private View toolbar;
+    private EditText searchInput;
+    private TextView searchScope;
     private View pasteBar;
     private TextView pasteHint;
 
@@ -105,12 +109,44 @@ public final class MainActivity extends Activity {
         scratch = findViewById(R.id.scratch);
         btnView = findViewById(R.id.btnView);
         drawerInfo = findViewById(R.id.drawerInfo);
+        searchBar = findViewById(R.id.searchBar);
+        toolbar = findViewById(R.id.toolbar);
+        searchInput = findViewById(R.id.searchInput);
+        searchScope = findViewById(R.id.searchScope);
         tabStrip = findViewById(R.id.tabStrip);
         tabStripScroll = findViewById(R.id.tabStripScroll);
         findViewById(R.id.btnRefresh).setOnClickListener(v -> load(currentPath, true));
         pasteBar = findViewById(R.id.pasteBar);
         pasteHint = findViewById(R.id.pasteHint);
         findViewById(R.id.pasteGo).setOnClickListener(v -> paste());
+        findViewById(R.id.searchBack).setOnClickListener(v -> closeSearch());
+        findViewById(R.id.searchClear).setOnClickListener(v -> {
+            searchInput.setText("");
+            searchAsYouType("");
+        });
+        searchInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {
+                searchAsYouType(s.toString());
+            }
+        });
+        searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            // Enter hides the keyboard but keeps the results: the query is still on screen.
+            android.view.inputmethod.InputMethodManager ime =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (ime != null) {
+                ime.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+            }
+            return true;
+        });
         findViewById(R.id.pasteCancel).setOnClickListener(v -> {
             clipboard.clear();
             updatePasteBar();
@@ -144,7 +180,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.btnPlaces).setOnClickListener(v -> toggleDrawer());
         scratch.setOnClickListener(v -> closeDrawer());
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
-        findViewById(R.id.btnSearch).setOnClickListener(v -> promptSearch());
+        findViewById(R.id.btnSearch).setOnClickListener(v -> openSearch());
         btnView.setOnClickListener(v -> toggleLayout());
 
         currentPath = initialPath();
@@ -1385,33 +1421,45 @@ public final class MainActivity extends Activity {
 
     /** The root to search from: home when inside home, shared storage when inside it. */
     private String searchRoot() {
-        if (currentPath != null && currentPath.startsWith("/storage/emulated/0")) {
-            return "/storage/emulated/0";
-        }
-        return "~";
+        return Search.scopeFor(currentPath);
     }
 
-    private void promptSearch() {
-        EditText input = new EditText(this);
-        input.setHint("이름의 일부");
-        input.setSingleLine(true);
-        input.setTextColor(getColor(R.color.fg));
-        input.setHintTextColor(getColor(R.color.fg_faint));
-        input.setPadding(dp(20), dp(10), dp(20), dp(10));
+    /**
+     * Open the search bar.
+     *
+     * <p>A dialog asked for a word, then closed, then showed results with no way to refine them.
+     * The bar stays open above the results, so a typo is one backspace away and the query and
+     * the answer are on screen together - which is the whole point of searching.
+     */
+    private void openSearch() {
+        toolbar.setVisibility(View.GONE);
+        searchBar.setVisibility(View.VISIBLE);
+        searchScope.setText(Search.scopeLabel(currentPath));
+        searchInput.setText("");
+        searchInput.requestFocus();
+        android.view.inputmethod.InputMethodManager ime =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (ime != null) {
+            ime.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
 
-        AlertDialog searchDialog = new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("검색: " + Fmt.baseName(currentPath))
-                .setView(input)
-                .setPositiveButton("검색", (d, w) -> {
-                    String query = input.getText().toString().trim();
-                    if (!query.isEmpty()) {
-                        runSearch(query);
-                    }
-                })
-                .setNegativeButton("취소", null)
-                .create();
-        fitForKeyboard(searchDialog);
-        searchDialog.show();
+    private void closeSearch() {
+        toolbar.setVisibility(View.VISIBLE);
+        searchBar.setVisibility(View.GONE);
+        searchInput.setText("");
+        findViewById(R.id.searchClear).setVisibility(View.GONE);
+        String query = lastQuery;
+        lastQuery = null;
+        if (query != null) {
+            searching = false;
+            load(currentPath, true);
+        }
+        android.view.inputmethod.InputMethodManager ime =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (ime != null) {
+            ime.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+        }
     }
 
     /**
@@ -1421,6 +1469,39 @@ public final class MainActivity extends Activity {
      * file" is the question, and the answer is rarely in the folder you happen to be standing
      * in. The search runs from the outermost root that contains the current folder.
      */
+    private final android.os.Handler searchHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private Runnable pendingSearch;
+    private String lastQuery;
+
+    /**
+     * Debounced search: type, and results arrive when typing pauses.
+     *
+     * <p>The delay is 250 ms. Shorter fires on every keystroke and the daemon walks the tree
+     * ten times for one word; longer feels laggy. 250 ms is where typing a word produces one
+     * walk and the result still lands while you are looking at the screen.
+     */
+    private void searchAsYouType(String query) {
+        if (pendingSearch != null) {
+            searchHandler.removeCallbacks(pendingSearch);
+            pendingSearch = null;
+        }
+        findViewById(R.id.searchClear).setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!Search.shouldQuery(query)) {
+            // Empty box: go back to showing the folder, so the search screen is never blank.
+            searching = false;
+            lastQuery = null;
+            load(currentPath, true);
+            return;
+        }
+        final String trimmed = Search.query(query);
+        pendingSearch = () -> {
+            lastQuery = trimmed;
+            runSearch(trimmed);
+        };
+        searchHandler.postDelayed(pendingSearch, 250);
+    }
+
     private void runSearch(String query) {
         spinner.setVisibility(View.VISIBLE);
         empty.setVisibility(View.GONE);
@@ -1539,6 +1620,10 @@ public final class MainActivity extends Activity {
      * leave the app. The drawer is first because an open drawer is the topmost thing on screen.
      */
     private void handleBack() {
+        if (searchBar.getVisibility() == View.VISIBLE) {
+            closeSearch();
+            return;
+        }
         if (drawerOpen) {
             closeDrawer();
             return;
