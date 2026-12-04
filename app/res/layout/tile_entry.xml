@@ -1,19 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One grid tile: a square image area with the name beneath it. The square is reserved by
-     the layout itself, so the grid does not reflow as thumbnails arrive out of order. -->
+<!-- One tile: a large icon or thumbnail, then the name. The icon area reserves a square so the
+     grid does not reflow as thumbnails arrive in a different order than they were asked for. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:background="@drawable/tile_bg"
-    android:padding="4dp">
+    android:padding="6dp"
+    android:gravity="center_horizontal">
 
     <FrameLayout
         android:id="@+id/tileFrame"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:minHeight="96dp"
+        android:minHeight="88dp"
         android:background="@drawable/tile_frame_bg">
 
         <ImageView
@@ -23,28 +24,26 @@
             android:scaleType="centerCrop"
             android:contentDescription="@null" />
 
-        <TextView
-            android:id="@+id/tileGlyph"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:textColor="@color/fg_dim"
-            android:textSize="18sp"
-            android:textStyle="bold"
-            android:text="" />
+        <ImageView
+            android:id="@+id/tileIcon"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null" />
     </FrameLayout>
 
     <TextView
         android:id="@+id/tileName"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp"
-        android:paddingTop="5dp"
-        android:paddingBottom="3dp"
+        android:paddingStart="2dp"
+        android:paddingEnd="2dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="2dp"
         android:textColor="@color/fg"
         android:textSize="11sp"
-        android:maxLines="1"
+        android:maxLines="2"
         android:ellipsize="middle"
+        android:gravity="center_horizontal"
         android:text="" />
 </LinearLayout>

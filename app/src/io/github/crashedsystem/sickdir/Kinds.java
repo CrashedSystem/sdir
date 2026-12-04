@@ -1,39 +1,116 @@
 package io.github.crashedsystem.sickdir;
 
 /**
- * Maps a file kind to the glyph shown beside it.
+ * Maps a file to its colored glyph.
  *
- * <p>The daemon already decides the kind (`preview` on every entry); this only picks a picture
- * for it. Keeping the mapping here rather than in the row adapter means the grid and the list
- * cannot disagree about what a file looks like.
+ * <p>The daemon decides the kind (`preview` on every entry); this picks the picture. Keeping
+ * the mapping here rather than in an adapter means the list and both tile views cannot disagree
+ * about what a file looks like - which is what happened when the list had a text badge and the
+ * grid had an icon.
+ *
+ * <p>Every icon carries its own colors. A single accent tint applied to all of them is what
+ * made the last version unreadable: ten kinds of file all drew the same blue folder.
  */
 final class Kinds {
 
     private Kinds() {
     }
 
-    /** One of the ic_kind_* drawables, chosen by the daemon's preview tag. */
     static int iconFor(Api.Entry entry) {
         if (entry.isDir()) {
-            return R.drawable.ic_kind_folder;
+            return R.drawable.ic_folder_blue;
+        }
+        String ext = entry.ext == null ? "" : entry.ext;
+        // Extension first, preview second: `.apk` and `.zip` are both "archive" to the daemon
+        // but only one of them installs, and that is the distinction a user cares about.
+        switch (ext) {
+            case "apk":
+                return R.drawable.ic_file_apk;
+            case "zip":
+            case "tar":
+            case "gz":
+            case "xz":
+            case "zst":
+            case "7z":
+            case "jar":
+                return R.drawable.ic_file_archive;
+            case "pdf":
+                return R.drawable.ic_file_pdf;
+            case "png":
+            case "jpg":
+            case "jpeg":
+            case "webp":
+            case "gif":
+            case "bmp":
+            case "heic":
+            case "avif":
+            case "svg":
+                return R.drawable.ic_file_image;
+            case "mp4":
+            case "mkv":
+            case "webm":
+            case "mov":
+            case "avi":
+            case "3gp":
+                return R.drawable.ic_file_video;
+            case "mp3":
+            case "m4a":
+            case "flac":
+            case "ogg":
+            case "wav":
+            case "opus":
+            case "aac":
+                return R.drawable.ic_file_audio;
+            case "rs":
+            case "py":
+            case "js":
+            case "ts":
+            case "tsx":
+            case "jsx":
+            case "java":
+            case "kt":
+            case "c":
+            case "h":
+            case "cpp":
+            case "go":
+            case "sh":
+            case "bash":
+            case "json":
+            case "xml":
+            case "html":
+            case "css":
+            case "sql":
+            case "toml":
+            case "yml":
+            case "yaml":
+                return R.drawable.ic_file_code;
+            case "txt":
+            case "md":
+            case "log":
+            case "conf":
+            case "ini":
+            case "env":
+                return R.drawable.ic_file_text;
+            default:
+                break;
         }
         switch (entry.preview == null ? "" : entry.preview) {
             case "image":
-                return R.drawable.ic_kind_image;
+                return R.drawable.ic_file_image;
             case "video":
-                return R.drawable.ic_kind_video;
+                return R.drawable.ic_file_video;
             case "audio":
-                return R.drawable.ic_kind_audio;
+                return R.drawable.ic_file_audio;
             case "code":
-                return R.drawable.ic_kind_code;
+                return R.drawable.ic_file_code;
             case "archive":
-                return R.drawable.ic_kind_archive;
+                return R.drawable.ic_file_archive;
             case "pdf":
-                return R.drawable.ic_kind_pdf;
+                return R.drawable.ic_file_pdf;
             case "text":
-                return R.drawable.ic_kind_document;
+                return R.drawable.ic_file_text;
             default:
-                return R.drawable.ic_kind_file;
+                return R.drawable.ic_file_generic;
         }
     }
 
@@ -41,46 +118,23 @@ final class Kinds {
     static int iconForPlace(String name) {
         switch (name == null ? "" : name) {
             case "home":
-                return R.drawable.ic_kind_home;
+                return R.drawable.ic_place_home;
             case "folder":
-                return R.drawable.ic_kind_folder;
+                return R.drawable.ic_folder_blue;
             case "download":
-                return R.drawable.ic_kind_download;
+                return R.drawable.ic_place_download;
             case "storage":
-                return R.drawable.ic_kind_storage;
+                return R.drawable.ic_place_storage;
             case "image":
-                return R.drawable.ic_kind_image;
+                return R.drawable.ic_place_image;
             case "video":
-                return R.drawable.ic_kind_video;
+                return R.drawable.ic_place_video;
             case "audio":
-                return R.drawable.ic_kind_audio;
+                return R.drawable.ic_place_audio;
             case "document":
-                return R.drawable.ic_kind_document;
+                return R.drawable.ic_place_document;
             default:
-                return R.drawable.ic_kind_file;
-        }
-    }
-
-    /** Tint for a kind, so a folder of mixed files is scannable without reading names. */
-    static int tintFor(Api.Entry entry) {
-        if (entry.isDir()) {
-            return R.color.dir;
-        }
-        switch (entry.preview == null ? "" : entry.preview) {
-            case "image":
-                return R.color.image_tint;
-            case "video":
-                return R.color.video_tint;
-            case "audio":
-                return R.color.audio_tint;
-            case "code":
-                return R.color.code_tint;
-            case "archive":
-                return R.color.archive_tint;
-            case "pdf":
-                return R.color.pdf_tint;
-            default:
-                return R.color.fg_dim;
+                return R.drawable.ic_file_generic;
         }
     }
 }

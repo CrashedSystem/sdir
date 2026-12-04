@@ -124,8 +124,8 @@ final class EntryAdapter extends BaseAdapter {
         ImageView chevron = row.findViewById(R.id.chevron);
 
         icon.setImageResource(Kinds.iconFor(entry));
-        icon.setImageTintList(android.content.res.ColorStateList.valueOf(
-                row.getContext().getColor(Kinds.tintFor(entry))));
+        // No tint: each glyph carries its own colors, and tinting them is what made ten kinds
+        // of file look like ten copies of the same blue folder.
 
         name.setText(entry.name);
         name.setAlpha(entry.hidden ? 0.55f : 1f);

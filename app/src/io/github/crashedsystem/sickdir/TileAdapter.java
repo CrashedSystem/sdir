@@ -11,20 +11,25 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Grid of thumbnails for image folders.
+ * Tiles for the icon and gallery views.
  *
- * <p>The list view is better at names and sizes; a grid is better at pictures. The app keeps
- * both and switches, rather than trying to make one layout serve both - that is what makes
- * other file managers feel like a compromise.
+ * <p>One adapter for both: the difference is whether an image file shows its thumbnail or its
+ * kind icon, which is one branch. Two adapters would be two places to fix a selection bug.
  *
- * <p>Every tile reserves its image view square before the bitmap arrives, so the grid does not
- * jump as thumbnails land in a different order than they were requested.
+ * <p>The icon view is what makes this look like a file manager rather than a list with
+ * pictures: every kind gets its own colored glyph, so a folder of mixed files is readable at a
+ * glance without reading a single name.
  */
-final class GridAdapter extends BaseAdapter {
+final class TileAdapter extends BaseAdapter {
 
     private final List<Api.Entry> items = new ArrayList<>();
     private final List<String> selected = new ArrayList<>();
+    private final boolean thumbnails;
     private Thumbs thumbs;
+
+    TileAdapter(boolean thumbnails) {
+        this.thumbnails = thumbnails;
+    }
 
     void setThumbs(Thumbs thumbs) {
         this.thumbs = thumbs;
@@ -33,8 +38,6 @@ final class GridAdapter extends BaseAdapter {
     void setItems(List<Api.Entry> entries) {
         items.clear();
         if (entries != null) {
-            // A grid only makes sense for things with a picture; folders and non-images still
-            // need to be reachable, so they stay in the list but sort to the front.
             items.addAll(entries);
         }
         selected.removeIf(path -> {
@@ -53,6 +56,9 @@ final class GridAdapter extends BaseAdapter {
     }
 
     Api.Entry get(int position) {
+        if (position < 0 || position >= items.size()) {
+            return null;
+        }
         return items.get(position);
     }
 
@@ -85,10 +91,6 @@ final class GridAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
-    boolean isSelected(Api.Entry entry) {
-        return selected.contains(entry.path);
-    }
-
     @Override
     public int getCount() {
         return items.size();
@@ -96,10 +98,7 @@ final class GridAdapter extends BaseAdapter {
 
     @Override
     public Object getItem(int position) {
-        if (position < 0 || position >= items.size()) {
-            return null;
-        }
-        return items.get(position);
+        return get(position);
     }
 
     @Override
@@ -120,40 +119,41 @@ final class GridAdapter extends BaseAdapter {
         Api.Entry entry = items.get(position);
 
         ImageView image = tile.findViewById(R.id.tileImage);
+        ImageView icon = tile.findViewById(R.id.tileIcon);
         TextView label = tile.findViewById(R.id.tileName);
-        TextView glyph = tile.findViewById(R.id.tileGlyph);
         View frame = tile.findViewById(R.id.tileFrame);
 
         label.setText(entry.name);
+        label.setAlpha(entry.hidden ? 0.55f : 1f);
         frame.setSelected(isSelected(entry));
 
-        if (entry.isDir() || !"image".equals(entry.preview)) {
-            image.setImageDrawable(null);
-            image.setVisibility(View.GONE);
-            glyph.setVisibility(View.VISIBLE);
-            glyph.setText(entry.isDir() ? "▸" : (Fmt.badge(entry).isEmpty() ? "·" : Fmt.badge(entry)));
-        } else {
-            glyph.setVisibility(View.GONE);
+        boolean showThumb = thumbnails && "image".equals(entry.preview) && !entry.isDir();
+        if (showThumb) {
+            icon.setVisibility(View.GONE);
             image.setVisibility(View.VISIBLE);
             image.setImageDrawable(null);
+            image.setTag(entry.path);
             if (thumbs != null) {
                 android.graphics.Bitmap cached = thumbs.cached(entry.path);
                 if (cached != null) {
                     image.setImageBitmap(cached);
                 } else {
-                    int px = (int) (120 * tile.getResources().getDisplayMetrics().density);
+                    int px = (int) (140 * tile.getResources().getDisplayMetrics().density);
                     thumbs.load(entry.path, px, (path, bitmap) -> {
-                        // The tile may have been recycled onto another file while the bitmap
-                        // was loading; compare before drawing.
-                        Object tag = image.getTag();
-                        if (entry.path.equals(tag)) {
+                        // The tile may have been recycled for another file while the bitmap
+                        // was loading, so compare before drawing.
+                        if (entry.path.equals(image.getTag())) {
                             image.setImageBitmap(bitmap);
                         }
                     });
                 }
             }
+        } else {
+            image.setVisibility(View.GONE);
+            image.setImageDrawable(null);
+            icon.setVisibility(View.VISIBLE);
+            icon.setImageResource(Kinds.iconFor(entry));
         }
-        image.setTag(entry.path);
         tile.setContentDescription(entry.name);
         return tile;
     }
