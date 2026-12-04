@@ -166,7 +166,12 @@ fi
 KS_ALIAS="${KS_ALIAS:-sdir}"
 if [ ! -f "$KS" ]; then
   # KeyStoreExplorer-style generation is overkill; keytool does the whole job.
+  # -storetype JKS, not the SDK default. JDK 21 creates PKCS12 by default, and PKCS12 ignores
+  # -keypass: it stores the key under the store password. That is fine for keytool and fails in
+  # apksigner, which asks for the key password separately. The Termux keytool and the CI one
+  # disagreed about the default, which is why this only broke in CI.
   "$KEYTOOL" -genkeypair \
+    -storetype JKS \
     -keystore "$KS" \
     -storepass "$KS_PASS" \
     -keypass "$KS_PASS" \
