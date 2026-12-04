@@ -12,8 +12,43 @@ import java.util.List;
  */
 final class Edit {
 
-    /** What a tab inserts. Two spaces: wide enough to see, narrow enough for a phone screen. */
-    static final String INDENT = "  ";
+    /**
+     * What one tab press inserts.
+     *
+     * <p>Defaults to a tab character, not spaces, because a tab is what the majority of this
+     * machine's files actually use and what several formats *require*: Makefile recipes, Go
+     * source, and `git config` are broken by spaces, and no editor setting can fix a file that
+     * has already been converted. The two-space default I had before was wrong for the same
+     * reason in reverse - 2 spaces is a JavaScript convention, not a general one.
+     *
+     * <p>The other options exist because a JS or YAML file really does want spaces, and an
+     * editor that cannot produce them is an editor that reformats other people's work.
+     */
+    enum Indent {
+        TAB("탭", "\t"),
+        TWO("공백 2칸", "  "),
+        FOUR("공백 4칸", "    "),
+        EIGHT("공백 8칸", "        ");
+
+        final String label;
+        final String unit;
+
+        Indent(String label, String unit) {
+            this.label = label;
+            this.unit = unit;
+        }
+
+        static Indent fromName(String name) {
+            if (name != null) {
+                for (Indent value : values()) {
+                    if (value.name().equals(name)) {
+                        return value;
+                    }
+                }
+            }
+            return TAB;
+        }
+    }
 
     private Edit() {
     }
@@ -21,16 +56,19 @@ final class Edit {
     /**
      * What to insert for one tab press.
      *
-     * <p>Spaces, not `\t`. A tab character on a phone is eight columns of nothing, and the
-     * file is usually read again somewhere that renders it differently. Spaces are the same
-     * width everywhere.
+     * <p>A tab character is inserted as-is: its width is the reader's business, and "align to
+     * the next tab stop" is exactly what the character means. Space indentation does align to
+     * its own width, so a press in the middle of a line moves to the next stop rather than
+     * inserting a ragged amount.
      */
-    static String tabInsertion(int column) {
-        // Round up to the next multiple of INDENT.length(), so a tab after "   " (three
-        // spaces) lands on the same column as a tab after four, which is what a tab stop is.
-        int missing = INDENT.length() - (column % INDENT.length());
-        if (missing == 0 || missing > INDENT.length()) {
-            missing = INDENT.length();
+    static String tabInsertion(Indent indent, int column) {
+        if (indent.unit.equals("\t")) {
+            return "\t";
+        }
+        int width = indent.unit.length();
+        int missing = width - (column % width);
+        if (missing == 0 || missing > width) {
+            missing = width;
         }
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < missing; i++) {
@@ -57,7 +95,7 @@ final class Edit {
      * deeper. A blank line with trailing spaces is trimmed back to the indent, because
      * trailing whitespace in an editor is a thing people notice.
      */
-    static String indentForNewLine(String text, int cursor) {
+    static String indentForNewLine(String text, int cursor, Indent indent) {
         String line = currentLine(text, cursor);
         String leading = leadingWhitespace(line);
         String trimmed = line.trim();
@@ -66,12 +104,30 @@ final class Edit {
         }
         char last = trimmed.charAt(trimmed.length() - 1);
         if (last == '{' || last == ':' || last == '[' || last == '(') {
-            return leading + INDENT;
+            return leading + indent.unit;
         }
         return leading;
     }
 
     /** The line containing `cursor`, without its newline. */
+    /** Indent or outdent every line in `block` by one unit. */
+    static String reindent(String block, Indent indent, boolean outdent) {
+        StringBuilder out = new StringBuilder();
+        String[] lines = block.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                out.append('\n');
+            }
+            if (outdent) {
+                out.append(lines[i].startsWith(indent.unit)
+                        ? lines[i].substring(indent.unit.length()) : lines[i]);
+            } else {
+                out.append(indent.unit).append(lines[i]);
+            }
+        }
+        return out.toString();
+    }
+
     static String currentLine(String text, int cursor) {
         if (text == null) {
             return "";

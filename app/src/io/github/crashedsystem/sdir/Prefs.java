@@ -14,6 +14,8 @@ final class Prefs {
     private static final String KEY_HIDDEN = "hidden";
     private static final String KEY_LAST_PATH = "last_path";
     private static final String KEY_START = "start_mode";
+    private static final String KEY_INDENT = "indent";
+    private static final String KEY_FONT = "editor_font_size";
     private static final String KEY_VIEW = "view_mode";
     private static final String KEY_INTRO_DONE = "intro_done";
 
@@ -109,6 +111,24 @@ final class Prefs {
 
     void startMode(StartMode mode) {
         prefs.edit().putString(KEY_START, (mode == null ? StartMode.HOME : mode).name()).apply();
+    }
+
+    /** Tab width and character, as chosen in the editor. Defaults to a tab character. */
+    Edit.Indent indent() {
+        return Edit.Indent.fromName(prefs.getString(KEY_INDENT, null));
+    }
+
+    void indent(Edit.Indent value) {
+        prefs.edit().putString(KEY_INDENT, (value == null ? Edit.Indent.TAB : value).name()).apply();
+    }
+
+    /** Editor text size in sp. 12 is small enough for code, 20 is large-print. */
+    int editorFontSize() {
+        return prefs.getInt(KEY_FONT, 13);
+    }
+
+    void editorFontSize(int sp) {
+        prefs.edit().putInt(KEY_FONT, Math.max(9, Math.min(24, sp))).apply();
     }
 
     /** LIST, ICONS, or THUMBS. Stored by name so reordering the enum cannot change settings. */

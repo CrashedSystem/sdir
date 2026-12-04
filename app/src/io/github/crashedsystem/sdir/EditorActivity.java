@@ -47,6 +47,7 @@ public final class EditorActivity extends Activity {
     private String path;
     private String name;
     private Api api;
+    private Prefs prefs;
 
     private EditText editor;
     private TextView status;
@@ -70,6 +71,7 @@ public final class EditorActivity extends Activity {
         Intent intent = getIntent();
         path = intent.getStringExtra(EXTRA_PATH);
         name = intent.getStringExtra(EXTRA_NAME);
+        prefs = new Prefs(this);
         api = new Api(intent.getIntExtra(EXTRA_PORT, Api.DEFAULT_PORT),
                 intent.getStringExtra(EXTRA_TOKEN), getCacheDir());
 
@@ -83,7 +85,7 @@ public final class EditorActivity extends Activity {
         editor = new EditText(this);
         editor.setBackgroundColor(getColor(R.color.bg));
         editor.setTextColor(getColor(R.color.fg));
-        editor.setTextSize(12);
+        editor.setTextSize(prefs.editorFontSize());
         editor.setTypeface(Typeface.MONOSPACE);
         editor.setGravity(Gravity.TOP | Gravity.START);
         editor.setInputType(InputType.TYPE_CLASS_TEXT
@@ -116,6 +118,14 @@ public final class EditorActivity extends Activity {
                         int at = Math.max(0, Math.min(beforeCursor, s.length() - 1));
                         if (s.charAt(at) == '\n') {
                             kind = "newline";
+                            // A newline typed through the IME bypasses onEditorKey; indent it
+                            // here so both routes produce the same document.
+                            String indent = Edit.indentForNewLine(before, at, prefs.indent());
+                            if (!indent.isEmpty()) {
+                                applying = true;
+                                s.insert(at + 1, indent);
+                                applying = false;
+                            }
                         }
                     }
                     undo.record(before, beforeCursor, System.currentTimeMillis(), kind);
@@ -131,11 +141,19 @@ public final class EditorActivity extends Activity {
         // Tab and shift-tab arrive here rather than as text, so indentation can be inserted.
         editor.setOnKeyListener((v, keyCode, event) -> onEditorKey(keyCode, event));
 
-        ScrollView scroll = new ScrollView(this);
+        // Horizontal scrolling matters here: a long line is the normal case in a config file or
+        // a log, and a phone is ~40 columns wide. The editor is given an unbounded width inside
+        // the HorizontalScrollView, so a line is one row that can be dragged sideways rather
+        // than wrapped at a column the file never had. Wrapping would also break the line
+        // numbers a reader counts by.
+        ScrollView vertical = new ScrollView(this);
         HorizontalScrollView horizontal = new HorizontalScrollView(this);
-        horizontal.addView(editor);
-        scroll.addView(horizontal);
-        root.addView(scroll, new LinearLayout.LayoutParams(
+        horizontal.setHorizontalScrollBarEnabled(false);
+        horizontal.setFillViewport(true);
+        horizontal.addView(editor, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        vertical.addView(horizontal);
+        root.addView(vertical, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // A key row above the status line: the characters a phone keyboard does not have.
@@ -197,45 +215,49 @@ public final class EditorActivity extends Activity {
         bar.addView(action("실행 취소", R.drawable.ic_undo, v -> doUndo()));
         bar.addView(action("다시 실행", R.drawable.ic_redo, v -> doRedo()));
         bar.addView(action("찾기", R.drawable.ic_search, v -> openFind()));
+        bar.addView(action("들여쓰기 설정", R.drawable.ic_config, v -> chooseIndent()));
         bar.addView(action("저장", R.drawable.ic_save, v -> save()));
         return bar;
     }
 
     /**
-     * The extra-key row.
+     * The one key a phone keyboard does not have: Tab.
      *
-     * <p>Horizontal scroll, because eight keys plus a language-wide label do not fit on a
-     * phone in portrait and squeezing them would make each one a miss target. The keys are
-     * ordinary TextViews with a ripple; there is no need for a KeyboardView.
+     * <p>An earlier version put sixteen keys here - arrows, Home/End, brackets - on the theory
+     * that a software keyboard gives you none of them. That was wrong: a phone keyboard already
+     * has arrows, brackets and quotes, and the row cost a strip of screen for keys the user
+     * already had. Tab is the only one genuinely missing, so it is the only one here.
      */
     private View buildKeyRow() {
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setBackgroundColor(getColor(R.color.bg_row));
-        scroll.setPadding(dp(6), dp(2), dp(6), dp(2));
-
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackgroundColor(getColor(R.color.bg_row));
+        row.setPadding(dp(6), dp(3), dp(6), dp(3));
 
         row.addView(key("Tab", v -> insertTab(false)));
-        row.addView(key("⇤", v -> insertTab(true)));
-        row.addView(key("←", v -> moveCursor(-1)));
-        row.addView(key("→", v -> moveCursor(1)));
-        row.addView(key("↑", v -> moveLine(-1)));
-        row.addView(key("↓", v -> moveLine(1)));
-        row.addView(key("Home", v -> moveLineEdge(true)));
-        row.addView(key("End", v -> moveLineEdge(false)));
-        row.addView(key("{", v -> insertText("{")));
-        row.addView(key("}", v -> insertText("}")));
-        row.addView(key("(", v -> insertText("(")));
-        row.addView(key(")", v -> insertText(")")));
-        row.addView(key("\"", v -> insertText("\"")));
-        row.addView(key("'", v -> insertText("'")));
-        row.addView(key(":", v -> insertText(":")));
-        row.addView(key("-", v -> insertText("-")));
+        row.addView(key("⇤ Tab", v -> insertTab(true)));
 
-        scroll.addView(row);
-        return scroll;
+        // Font size lives here rather than in a menu: it is adjusted while reading, often, and a
+        // menu is two taps and a dialog away from the thing you are trying to read.
+        row.addView(spacer());
+        row.addView(key("A−", v -> changeFontSize(-1)));
+        row.addView(key("A+", v -> changeFontSize(1)));
+
+        return row;
+    }
+
+    private View spacer() {
+        View view = new View(this);
+        view.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+        return view;
+    }
+
+    /** Change the editor's text size and remember it. */
+    private void changeFontSize(int delta) {
+        int size = Math.max(9, Math.min(24, prefs.editorFontSize() + delta));
+        prefs.editorFontSize(size);
+        editor.setTextSize(size);
+        toast("글자 " + size + "sp");
     }
 
     private View key(String label, View.OnClickListener onClick) {
@@ -245,9 +267,9 @@ public final class EditorActivity extends Activity {
         view.setTypeface(Typeface.MONOSPACE);
         view.setTextColor(getColor(R.color.fg));
         view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(13), dp(8), dp(13), dp(8));
+        view.setPadding(dp(14), dp(8), dp(14), dp(8));
         view.setBackgroundResource(R.drawable.key_bg);
-        view.setMinWidth(dp(40));
+        view.setMinimumWidth(dp(44));
         view.setOnClickListener(onClick);
         return view;
     }
@@ -257,60 +279,6 @@ public final class EditorActivity extends Activity {
         onEditorKey(KeyEvent.KEYCODE_TAB,
                 new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB,
                         0, shift ? KeyEvent.META_SHIFT_ON : 0));
-    }
-
-    private void insertText(String text) {
-        int at = editor.getSelectionStart();
-        int to = editor.getSelectionEnd();
-        editor.getText().replace(Math.min(at, to), Math.max(at, to), text);
-        editor.requestFocus();
-    }
-
-    private void moveCursor(int delta) {
-        int at = Math.max(0, Math.min(editor.getSelectionStart() + delta,
-                editor.getText().length()));
-        editor.setSelection(at);
-        editor.requestFocus();
-        updatePosition();
-    }
-
-    /** Up/down keeps the column where it was, which is what arrow keys do in an editor. */
-    private void moveLine(int direction) {
-        String text = editor.getText().toString();
-        int at = editor.getSelectionStart();
-        int column = Edit.columnAt(text, at);
-        int lineStart = text.lastIndexOf('\n', at - 1) + 1;
-        int targetStart;
-        if (direction < 0) {
-            if (lineStart == 0) {
-                return;
-            }
-            targetStart = text.lastIndexOf('\n', lineStart - 2) + 1;
-        } else {
-            int lineEnd = text.indexOf('\n', at);
-            if (lineEnd < 0) {
-                return;
-            }
-            targetStart = lineEnd + 1;
-        }
-        int lineEnd = text.indexOf('\n', targetStart);
-        if (lineEnd < 0) {
-            lineEnd = text.length();
-        }
-        editor.setSelection(Math.min(targetStart + column, lineEnd));
-        editor.requestFocus();
-        updatePosition();
-    }
-
-    private void moveLineEdge(boolean home) {
-        String text = editor.getText().toString();
-        int at = editor.getSelectionStart();
-        int target = home
-                ? text.lastIndexOf('\n', at - 1) + 1
-                : (text.indexOf('\n', at) < 0 ? text.length() : text.indexOf('\n', at));
-        editor.setSelection(Math.max(0, target));
-        editor.requestFocus();
-        updatePosition();
     }
 
     private TextView action(String label, int icon, View.OnClickListener onClick) {
@@ -395,7 +363,25 @@ public final class EditorActivity extends Activity {
      * columns of nothing, and because shift-tab has no text representation at all.
      */
     private boolean onEditorKey(int keyCode, KeyEvent event) {
-        if (keyCode != KeyEvent.KEYCODE_TAB || event.getAction() != KeyEvent.ACTION_DOWN) {
+        if (event.getAction() != KeyEvent.ACTION_DOWN) {
+            return false;
+        }
+
+        // Enter carries the indentation of the line it was pressed on, plus one level after an
+        // opening brace or colon. Handled here rather than left to the IME because the IME
+        // knows nothing about the document; the cost is that the soft keyboard's own Enter must
+        // be routed here too, which it is on every keyboard that sends a key event.
+        if (keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+            int at = editor.getSelectionStart();
+            String text = editor.getText().toString();
+            String indent = Edit.indentForNewLine(text, at, prefs.indent());
+            int to = editor.getSelectionEnd();
+            editor.getText().replace(Math.min(at, to), Math.max(at, to),
+                    "\n" + indent);
+            return true;
+        }
+
+        if (keyCode != KeyEvent.KEYCODE_TAB) {
             return false;
         }
         int start = Math.max(0, editor.getSelectionStart());
@@ -405,10 +391,11 @@ public final class EditorActivity extends Activity {
         if (event.isShiftPressed()) {
             // Remove up to one level of spaces before the cursor, on the current line only.
             int lineStart = text.lastIndexOf('\n', start - 1) + 1;
+            String unit = prefs.indent().unit;
             int removable = 0;
-            while (removable < Edit.INDENT.length()
+            while (removable < unit.length()
                     && start - removable > lineStart
-                    && text.charAt(start - removable - 1) == ' ') {
+                    && text.charAt(start - removable - 1) == unit.charAt(0)) {
                 removable++;
             }
             if (removable > 0) {
@@ -423,7 +410,7 @@ public final class EditorActivity extends Activity {
             indentSelection(start, end, false);
             return true;
         }
-        String insert = Edit.tabInsertion(Edit.columnAt(text, start));
+        String insert = Edit.tabInsertion(prefs.indent(), Edit.columnAt(text, start));
         editor.getText().replace(start, start, insert);
         return true;
     }
@@ -437,20 +424,8 @@ public final class EditorActivity extends Activity {
             lastLine = text.length();
         }
         String block = text.substring(firstLine, lastLine);
-        StringBuilder out = new StringBuilder();
-        String[] lines = block.split("\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            if (i > 0) {
-                out.append('\n');
-            }
-            if (outdent) {
-                out.append(lines[i].startsWith(Edit.INDENT)
-                        ? lines[i].substring(Edit.INDENT.length()) : lines[i]);
-            } else {
-                out.append(Edit.INDENT).append(lines[i]);
-            }
-        }
-        editor.getText().replace(firstLine, lastLine, out.toString());
+        editor.getText().replace(firstLine, lastLine,
+                Edit.reindent(block, prefs.indent(), outdent));
     }
 
     // ------------------------------------------------------------------ undo / find
@@ -485,6 +460,29 @@ public final class EditorActivity extends Activity {
         applying = false;
         updateStatus();
         updatePosition();
+    }
+
+    /** Pick what Tab inserts. The file's own convention wins over any global default, so this
+     *  is per-user rather than per-project: a person editing a Makefile and a YAML file in the
+     *  same session needs both. */
+    private void chooseIndent() {
+        new Sheet.Builder(this)
+                .title("Tab 들여쓰기")
+                .subtitle("지금: " + prefs.indent().label)
+                .item("tab", "탭 문자", "Makefile·Go·git config", R.drawable.ic_check)
+                .item("two", "공백 2칸", "JS·TS·YAML", 0)
+                .item("four", "공백 4칸", "Python·Java·C", 0)
+                .item("eight", "공백 8칸", "옛 C 스타일", 0)
+                .show(id -> {
+                    switch (id) {
+                        case "tab": prefs.indent(Edit.Indent.TAB); break;
+                        case "two": prefs.indent(Edit.Indent.TWO); break;
+                        case "four": prefs.indent(Edit.Indent.FOUR); break;
+                        case "eight": prefs.indent(Edit.Indent.EIGHT); break;
+                        default: return;
+                    }
+                    toast("Tab: " + prefs.indent().label);
+                });
     }
 
     private void openFind() {

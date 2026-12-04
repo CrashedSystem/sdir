@@ -16,6 +16,8 @@ public final class EditTest {
 
     public static void main(String[] args) {
         tabStopsAlign();
+        indentNamesRoundTrip();
+        reindentUsesTheUnit();
         indentFollowsTheLine();
         blankLinesKeepTheIndent();
         columnsCountFromTheNewline();
@@ -45,29 +47,67 @@ public final class EditTest {
     }
 
     private static void tabStopsAlign() {
-        check("칸 0 에서 탭은 두 칸", "  ".equals(Edit.tabInsertion(0)), Edit.tabInsertion(0));
-        check("칸 1 에서 탭은 한 칸", " ".equals(Edit.tabInsertion(1)), Edit.tabInsertion(1));
-        check("칸 2 에서 탭은 두 칸", "  ".equals(Edit.tabInsertion(2)), Edit.tabInsertion(2));
-        check("칸 3 에서 탭은 한 칸", " ".equals(Edit.tabInsertion(3)), Edit.tabInsertion(3));
-        check("칸 4 에서 탭은 두 칸", "  ".equals(Edit.tabInsertion(4)), Edit.tabInsertion(4));
+        // The default must be a tab character: Makefile, Go and git config require one, and no
+        // editor setting can repair a file that was already converted to spaces.
+        check("기본은 탭 문자", "\t".equals(Edit.tabInsertion(Edit.Indent.TAB, 0)),
+                Edit.tabInsertion(Edit.Indent.TAB, 0));
+        check("탭은 칸과 무관하게 탭", "\t".equals(Edit.tabInsertion(Edit.Indent.TAB, 5)),
+                Edit.tabInsertion(Edit.Indent.TAB, 5));
+
+        check("2칸: 칸 0 에서 두 칸", "  ".equals(Edit.tabInsertion(Edit.Indent.TWO, 0)),
+                Edit.tabInsertion(Edit.Indent.TWO, 0));
+        check("2칸: 칸 1 에서 한 칸", " ".equals(Edit.tabInsertion(Edit.Indent.TWO, 1)),
+                Edit.tabInsertion(Edit.Indent.TWO, 1));
+        check("4칸: 칸 0 에서 네 칸", "    ".equals(Edit.tabInsertion(Edit.Indent.FOUR, 0)),
+                Edit.tabInsertion(Edit.Indent.FOUR, 0));
+        check("4칸: 칸 3 에서 한 칸", " ".equals(Edit.tabInsertion(Edit.Indent.FOUR, 3)),
+                Edit.tabInsertion(Edit.Indent.FOUR, 3));
+    }
+
+    private static void indentNamesRoundTrip() {
+        for (Edit.Indent value : Edit.Indent.values()) {
+            check("들여쓰기 이름이 되돌아온다: " + value.label,
+                    Edit.Indent.fromName(value.name()) == value, value.name());
+        }
+        check("모르는 이름은 기본값", Edit.Indent.fromName("nonsense") == Edit.Indent.TAB,
+                "did not fall back to TAB");
+        check("null 도 기본값", Edit.Indent.fromName(null) == Edit.Indent.TAB, "null case");
+    }
+
+    private static void reindentUsesTheUnit() {
+        check("탭으로 한 단계", "\ta\n\tb".equals(
+                Edit.reindent("a\nb", Edit.Indent.TAB, false)),
+                Edit.reindent("a\nb", Edit.Indent.TAB, false));
+        check("공백 4칸으로 한 단계", "    a".equals(
+                Edit.reindent("a", Edit.Indent.FOUR, false)),
+                Edit.reindent("a", Edit.Indent.FOUR, false));
+        check("내어쓰기는 한 단계만", "a".equals(
+                Edit.reindent("    a", Edit.Indent.FOUR, true)),
+                Edit.reindent("    a", Edit.Indent.FOUR, true));
     }
 
     private static void indentFollowsTheLine() {
         check("들여쓰기를 물려받는다",
-                "    ".equals(Edit.indentForNewLine("    x", 5)), Edit.indentForNewLine("    x", 5));
-        check("중괄호 뒤는 한 단계 더",
-                "    ".equals(Edit.indentForNewLine("  if (a) {", 10)),
-                Edit.indentForNewLine("  if (a) {", 10));
+                "    ".equals(Edit.indentForNewLine("    x", 5, Edit.Indent.TWO)),
+                Edit.indentForNewLine("    x", 5, Edit.Indent.TWO));
+        check("중괄호 뒤는 한 단계 더 (탭)",
+                "  \t".equals(Edit.indentForNewLine("  if (a) {", 10, Edit.Indent.TAB)),
+                Edit.indentForNewLine("  if (a) {", 10, Edit.Indent.TAB));
+        check("중괄호 뒤는 한 단계 더 (4칸)",
+                "    ".equals(Edit.indentForNewLine("if (a) {", 8, Edit.Indent.FOUR)),
+                Edit.indentForNewLine("if (a) {", 8, Edit.Indent.FOUR));
         check("콜론 뒤도 한 단계 더",
-                "  ".equals(Edit.indentForNewLine("if a:", 5)),
-                Edit.indentForNewLine("if a:", 5));
+                "\t".equals(Edit.indentForNewLine("if a:", 5, Edit.Indent.TAB)),
+                Edit.indentForNewLine("if a:", 5, Edit.Indent.TAB));
         check("보통 문장은 그대로",
-                "".equals(Edit.indentForNewLine("hello", 5)), Edit.indentForNewLine("hello", 5));
+                "".equals(Edit.indentForNewLine("hello", 5, Edit.Indent.TAB)),
+                Edit.indentForNewLine("hello", 5, Edit.Indent.TAB));
     }
 
     private static void blankLinesKeepTheIndent() {
         check("빈 줄에서도 들여쓰기를 지킨다",
-                "    ".equals(Edit.indentForNewLine("    ", 4)), Edit.indentForNewLine("    ", 4));
+                "    ".equals(Edit.indentForNewLine("    ", 4, Edit.Indent.TWO)),
+                Edit.indentForNewLine("    ", 4, Edit.Indent.TWO));
     }
 
     private static void columnsCountFromTheNewline() {
