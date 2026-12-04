@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code file: page with gutter stripes down the left, the way an editor draws line numbers. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFBFCFD"
+        android:pathData="M5.5,3.2 A1.1,1.1 0 0,1 6.6,2.1 H14 L19.5,7.8 V20.8 A1.1,1.1 0 0,1 18.4,21.9 H6.6 A1.1,1.1 0 0,1 5.5,20.8 Z" />
+    <path android:fillColor="#FFD5DCE5" android:pathData="M14,2.1 L19.5,7.8 H14 Z" />
+    <path android:fillColor="#FFDDE4EC" android:pathData="M7.2,10.4 H9.2 V20.6 H7.2 Z" />
+    <path android:fillColor="#FF2F6FB5"
+        android:pathData="M10.4,11.4 H16.4 V12.6 H10.4 Z M10.4,14.1 H14.4 V15.3 H10.4 Z M10.4,16.8 H15.6 V18 H10.4 Z" />
+</vector>

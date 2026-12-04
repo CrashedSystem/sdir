@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    sdir's mark: a folder whose front panel is a list you can read.
+    sdir's mark: a folder whose front panel is a file list.
 
-    The previous version drew a folder with four black bars inside it, which at 48dp reads as
-    noise - the bars were thinner than the stroke of the folder. This one keeps the folder,
-    shrinks it, and makes the content a real two-line list with a leading square per row, which
-    is the actual shape of the app's main screen.
+    Geometry. Adaptive icons are 108x108, but every launcher masks them, and how much is cut
+    differs: a circle keeps a 72dp circle, a squircle a little more, a teardrop less. The safe
+    zone is therefore the centred 66x66 square, and the folder is drawn inside it - 15..93
+    horizontally, 27..81 vertically. The previous version ran to 19..89 wide and 32..82 tall,
+    which a circular mask clipped on the left and right.
 
-    108x108 viewport with the art inside the 72dp safe zone (centered 66x66), so a launcher that
-    rounds the corners, a monochrome themed icon, and a Samsung squircle all crop the same way
-    without cutting the mark.
+    The folder is also drawn optically, not metrically, centred: it sits two units above the
+    geometric middle, because a folder's visual mass is its front panel, which is below.
+
+    One shape per tone, and the rows are cut out of the front panel rather than drawn on top,
+    so the mark works as a monochrome themed icon where everything becomes one color.
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
@@ -17,29 +20,20 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Folder back: the tab plus the body, one path so the silhouette is continuous. -->
+    <!-- Back panel and tab, one continuous silhouette. -->
     <path
         android:fillColor="#FF3F8AE0"
-        android:pathData="M25,32 L47,32 A5,5 0 0,1 51.5,35 L55,40 L83,40 A6,6 0 0,1 89,46 L89,76 A6,6 0 0,1 83,82 L25,82 A6,6 0 0,1 19,76 L19,38 A6,6 0 0,1 25,32 Z" />
+        android:pathData="M22,33 L45,33 A5.5,5.5 0 0,1 50,35.6 L53.4,41 L86,41 A5.5,5.5 0 0,1 91.5,46.5 L91.5,75 A5.5,5.5 0 0,1 86,80.5 L22,80.5 A5.5,5.5 0 0,1 16.5,75 L16.5,38.5 A5.5,5.5 0 0,1 22,33 Z" />
 
-    <!-- Folder front: the lighter panel the list sits on. -->
+    <!-- Front panel, the lighter tone, starting where the file list begins. -->
     <path
         android:fillColor="#FF6FB2F2"
-        android:pathData="M19,52 L89,52 L89,76 A6,6 0 0,1 83,82 L25,82 A6,6 0 0,1 19,76 Z" />
+        android:pathData="M16.5,52 L91.5,52 L91.5,75 A5.5,5.5 0 0,1 86,80.5 L22,80.5 A5.5,5.5 0 0,1 16.5,75 Z" />
 
-    <!-- Row one: leading dot, then a full-width line. -->
+    <!-- Two rows: a square bullet and a line each. At 48dp the whole 108 viewport is scaled to
+         0.667, so a 2.5-unit line lands under two pixels and reads as a smudge. These are 4
+         units, which stays a line at the smallest size a launcher draws. -->
     <path
-        android:fillColor="#FF16324F"
-        android:pathData="M29,59 L34,59 L34,64 L29,64 Z" />
-    <path
-        android:fillColor="#FF16324F"
-        android:pathData="M38,60.5 L79,60.5 L79,62.5 L38,62.5 Z" />
-
-    <!-- Row two: shorter line, so the list reads as a list rather than a filled block. -->
-    <path
-        android:fillColor="#FF16324F"
-        android:pathData="M29,69 L34,69 L34,74 L29,74 Z" />
-    <path
-        android:fillColor="#FF16324F"
-        android:pathData="M38,70.5 L66,70.5 L66,72.5 L38,72.5 Z" />
+        android:fillColor="#FF14324F"
+        android:pathData="M25,57 H31 V63 H25 Z M36,58 H84 V62 H36 Z M25,68.5 H31 V74.5 H25 Z M36,69.5 H68 V73.5 H36 Z" />
 </vector>

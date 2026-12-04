@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Markdown: the M-with-down-arrow mark, on a page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFBFCFD"
+        android:pathData="M5.5,3.2 A1.1,1.1 0 0,1 6.6,2.1 H14 L19.5,7.8 V20.8 A1.1,1.1 0 0,1 18.4,21.9 H6.6 A1.1,1.1 0 0,1 5.5,20.8 Z" />
+    <path android:fillColor="#FFD5DCE5" android:pathData="M14,2.1 L19.5,7.8 H14 Z" />
+    <path android:fillColor="#FF3D6FD1"
+        android:pathData="M6.6,10.6 H8.6 L10,13.4 L11.4,10.6 H13.4 V17.4 H11.6 V14 L10,16.4 L8.4,14 V17.4 H6.6 Z" />
+    <path android:fillColor="#FF3D6FD1" android:pathData="M14.8,10.6 H16.6 V14.6 H18.2 L15.7,17.4 L13.2,14.6 H14.8 Z" />
+</vector>

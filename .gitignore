@@ -2,3 +2,4 @@ target/
 app/build/
 app/sdir.jks
 *.jks
+icon-preview/

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Font: a page with a serif "A", which is what every type tool uses. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFBFCFD"
+        android:pathData="M5.5,3.2 A1.1,1.1 0 0,1 6.6,2.1 H14 L19.5,7.8 V20.8 A1.1,1.1 0 0,1 18.4,21.9 H6.6 A1.1,1.1 0 0,1 5.5,20.8 Z" />
+    <path android:fillColor="#FFD5DCE5" android:pathData="M14,2.1 L19.5,7.8 H14 Z" />
+    <path android:fillColor="#FF8B5CF6"
+        android:pathData="M12,9.4 L16.4,18.6 H14.6 L13.5,16.2 H10.5 L9.4,18.6 H7.6 Z M11,14.6 H13 L12,12.2 Z" />
+</vector>

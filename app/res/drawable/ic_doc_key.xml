@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Key: a key, for certificates and private keys. Not a padlock - a padlock says "locked",
+     which is the opposite of what a key file is for. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFD4A017"
+        android:pathData="M8.2,3.4 A5.4,5.4 0 1,0 11.5,13.5 L13.6,15.6 L15.4,13.8 L17.4,15.8 L19.2,14 L17.2,12 L19.6,9.6 L17.8,7.8 L15.4,10.2 A5.4,5.4 0 0,0 8.2,3.4 Z M8.2,6 A2.2,2.2 0 1,1 8.2,10.4 A2.2,2.2 0 1,1 8.2,6 Z" />
+</vector>

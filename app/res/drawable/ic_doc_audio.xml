@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Audio file: waveform bars inside the page. A note is the obvious choice and also the one
+     that reads as "music app" at a glance; bars say "this is a recording". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFBFCFD"
+        android:pathData="M4.5,3.2 A1.1,1.1 0 0,1 5.6,2.1 H18.4 A1.1,1.1 0 0,1 19.5,3.2 V20.8 A1.1,1.1 0 0,1 18.4,21.9 H5.6 A1.1,1.1 0 0,1 4.5,20.8 Z" />
+    <path android:fillColor="#FF7B4FBF"
+        android:pathData="M6.6,11.4 H7.9 V15.4 H6.6 Z M8.9,8.8 H10.2 V18 H8.9 Z M11.2,10.6 H12.5 V16.2 H11.2 Z M13.5,7.4 H14.8 V19.4 H13.5 Z M15.8,10 H17.1 V16.8 H15.8 Z M18.1,12.2 H19.4 V14.6 H18.1 Z" />
+</vector>

@@ -209,13 +209,13 @@ public final class MainActivity extends Activity {
                 .subtitle("시작 폴더: " + prefs.startMode().label)
                 .item("home", "Termux 홈", "권장",
                         prefs.startMode() == Prefs.StartMode.HOME
-                                ? R.drawable.ic_check : R.drawable.ic_place_home)
+                                ? R.drawable.ic_check : R.drawable.ic_doc_home)
                 .item("last", "마지막 폴더", null,
                         prefs.startMode() == Prefs.StartMode.LAST
                                 ? R.drawable.ic_check : R.drawable.ic_history)
                 .item("shared", "내부 저장소", "/storage/emulated/0",
                         prefs.startMode() == Prefs.StartMode.SHARED
-                                ? R.drawable.ic_check : R.drawable.ic_place_storage)
+                                ? R.drawable.ic_check : R.drawable.ic_doc_storage)
                 .show(id -> {
                     switch (id) {
                         case "home": prefs.startMode(Prefs.StartMode.HOME); break;
@@ -331,13 +331,13 @@ public final class MainActivity extends Activity {
                 .subtitle(Fmt.baseName(currentPath))
                 .item("folder", "폴더", R.drawable.ic_folder_blue)
                 .item("star", "별", R.drawable.ic_pin)
-                .item("image", "사진", R.drawable.ic_place_image)
-                .item("video", "동영상", R.drawable.ic_place_video)
-                .item("audio", "음악", R.drawable.ic_place_audio)
-                .item("code", "코드", R.drawable.ic_file_code)
-                .item("document", "문서", R.drawable.ic_place_document)
-                .item("download", "다운로드", R.drawable.ic_place_download)
-                .item("storage", "저장소", R.drawable.ic_place_storage)
+                .item("image", "사진", R.drawable.ic_doc_image)
+                .item("video", "동영상", R.drawable.ic_doc_video)
+                .item("audio", "음악", R.drawable.ic_doc_audio)
+                .item("code", "코드", R.drawable.ic_doc_code)
+                .item("document", "문서", R.drawable.ic_doc_text)
+                .item("download", "다운로드", R.drawable.ic_doc_download)
+                .item("storage", "저장소", R.drawable.ic_doc_storage)
                 .show(icon -> Io.write(() -> {
                     long id = api.addPin(currentPath);
                     api.updatePin(id, "", icon);
@@ -368,13 +368,13 @@ public final class MainActivity extends Activity {
                             .title("아이콘 선택")
                             .item("folder", "폴더", R.drawable.ic_folder_blue)
                             .item("star", "별", R.drawable.ic_pin)
-                            .item("image", "사진", R.drawable.ic_place_image)
-                            .item("video", "동영상", R.drawable.ic_place_video)
-                            .item("audio", "음악", R.drawable.ic_place_audio)
-                            .item("code", "코드", R.drawable.ic_file_code)
-                            .item("document", "문서", R.drawable.ic_place_document)
-                            .item("download", "다운로드", R.drawable.ic_place_download)
-                            .item("storage", "저장소", R.drawable.ic_place_storage)
+                            .item("image", "사진", R.drawable.ic_doc_image)
+                            .item("video", "동영상", R.drawable.ic_doc_video)
+                            .item("audio", "음악", R.drawable.ic_doc_audio)
+                            .item("code", "코드", R.drawable.ic_doc_code)
+                            .item("document", "문서", R.drawable.ic_doc_text)
+                            .item("download", "다운로드", R.drawable.ic_doc_download)
+                            .item("storage", "저장소", R.drawable.ic_doc_storage)
                             .show(icon -> Io.write(() -> {
                                 api.updatePin(pin.id, pin.label, icon);
                                 return pin.id;
@@ -881,10 +881,10 @@ public final class MainActivity extends Activity {
                             : "읽기 전용 폴더입니다");
             if (writableHere) {
                 sheet.item("move", "이동", "다른 폴더로 옮기기", R.drawable.ic_folder_blue)
-                        .item("rename", "이름 변경", null, R.drawable.ic_file_text);
+                        .item("rename", "이름 변경", null, R.drawable.ic_doc_text);
             }
             if (selected == 1) {
-                sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_file_code);
+                sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_doc_code);
             }
             if (writableHere) {
                 sheet.danger("delete", "삭제", R.drawable.ic_delete);
@@ -909,7 +909,7 @@ public final class MainActivity extends Activity {
                 .subtitle(Fmt.count(count, 0).isEmpty() ? null : count + "개 항목")
                 .item("mkdir", writableHere ? "새 폴더" : "새 폴더 (읽기 전용)",
                         R.drawable.ic_folder_blue)
-                .item("mkfile", "새 파일", R.drawable.ic_file_text)
+                .item("mkfile", "새 파일", R.drawable.ic_doc_text)
                 .item("sort", "정렬", sortLabel(prefs.sort()) + " 순", R.drawable.ic_sort)
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
                         null, R.drawable.ic_eye)

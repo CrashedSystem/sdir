@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Database: three stacked discs, the universal cylinder. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF7C8FA6"
+        android:pathData="M12,2.6 A6.5,2.4 0 1,0 12,7.4 A6.5,2.4 0 1,0 12,2.6 Z" />
+    <path android:fillColor="#FF6B7A8D"
+        android:pathData="M5.5,6.6 V11.4 A6.5,2.4 0 0,0 18.5,11.4 V6.6 A6.5,2.4 0 0,1 5.5,6.6 Z" />
+    <path android:fillColor="#FF5A6878"
+        android:pathData="M5.5,11 V15.8 A6.5,2.4 0 0,0 18.5,15.8 V11 A6.5,2.4 0 0,1 5.5,11 Z" />
+    <path android:fillColor="#FF4B5866"
+        android:pathData="M5.5,15.4 V20.2 A6.5,2.4 0 0,0 18.5,20.2 V15.4 A6.5,2.4 0 0,1 5.5,15.4 Z" />
+    <path android:fillColor="#FFF3F6F9"
+        android:pathData="M7.4,7.6 A1.2,0.5 0 1,0 7.4,8.6 A1.2,0.5 0 1,0 7.4,7.6 Z M7.4,12 A1.2,0.5 0 1,0 7.4,13 A1.2,0.5 0 1,0 7.4,12 Z M7.4,16.4 A1.2,0.5 0 1,0 7.4,17.4 A1.2,0.5 0 1,0 7.4,16.4 Z" />
+</vector>

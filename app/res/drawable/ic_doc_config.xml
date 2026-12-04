@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Config: a gear. The one shape that means "settings file" without needing a page. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF7C8FA6"
+        android:pathData="M10.4,2.4 H13.6 L14.1,4.9 A7.6,7.6 0 0,1 16,5.7 L18.3,4.6 L19.9,7.4 L18,9.1 A7.6,7.6 0 0,1 18,11.4 L19.9,13.1 L18.3,15.9 L16,14.8 A7.6,7.6 0 0,1 14.1,15.6 L13.6,18.1 H10.4 L9.9,15.6 A7.6,7.6 0 0,1 8,14.8 L5.7,15.9 L4.1,13.1 L6,11.4 A7.6,7.6 0 0,1 6,9.1 L4.1,7.4 L5.7,4.6 L8,5.7 A7.6,7.6 0 0,1 9.9,4.9 Z M12,7.6 A2.9,2.9 0 1,0 12,13.4 A2.9,2.9 0 1,0 12,7.6 Z" />
+    <path android:fillColor="#FFE8EEF5" android:pathData="M12,9.2 A1.3,1.3 0 1,0 12,11.8 A1.3,1.3 0 1,0 12,9.2 Z" />
+</vector>

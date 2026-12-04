@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Log: a terminal window, because a log is what a terminal writes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FF2B3138"
+        android:pathData="M2.6,4.8 A1.6,1.6 0 0,1 4.2,3.2 H19.8 A1.6,1.6 0 0,1 21.4,4.8 V19.2 A1.6,1.6 0 0,1 19.8,20.8 H4.2 A1.6,1.6 0 0,1 2.6,19.2 Z" />
+    <path android:fillColor="#FF3E4752" android:pathData="M2.6,4.8 A1.6,1.6 0 0,1 4.2,3.2 H19.8 A1.6,1.6 0 0,1 21.4,4.8 V7.2 H2.6 Z" />
+    <path android:fillColor="#FF6B7684"
+        android:pathData="M4.6,4.6 A0.7,0.7 0 1,0 4.6,6 A0.7,0.7 0 1,0 4.6,4.6 Z M6.6,4.6 A0.7,0.7 0 1,0 6.6,6 A0.7,0.7 0 1,0 6.6,4.6 Z" />
+    <path android:fillColor="#FF7FD1A6"
+        android:pathData="M5.4,9.6 L6.4,10.6 L5.4,11.6 M8,11.6 H12" />
+</vector>
