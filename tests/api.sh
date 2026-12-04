@@ -25,6 +25,14 @@ check() { # name expected actual
 
 echo "== sickdird API =="
 
+# Fail loudly when there is no daemon. Without this, every case reports 401 "token missing"
+# and the suite looks like an auth bug rather than "nothing is running". `reachable` rather
+# than `alive`: the lock can be held by a daemon on another port while this one is silent.
+if ! "$BIN" status 2>/dev/null | grep -q '"reachable":true'; then
+  echo "  데몬이 응답하지 않습니다: $BIN start --detach" >&2
+  exit 1
+fi
+
 resp=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/health")
 check "토큰 없이 접근하면 401" "401" "$resp"
 

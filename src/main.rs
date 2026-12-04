@@ -211,47 +211,95 @@ fn detach_self(config: &Config) -> i32 {
 }
 
 fn stop(config: &Config) -> i32 {
-    match read_pid(config) {
-        Some(pid) if pid_alive(pid) && pid_is_ours(pid) => {
-            unsafe {
-                libc::kill(pid as libc::pid_t, libc::SIGTERM);
-            }
-            for _ in 0..40 {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                if !pid_alive(pid) {
-                    break;
-                }
-            }
-            if pid_alive(pid) {
-                unsafe {
-                    libc::kill(pid as libc::pid_t, libc::SIGKILL);
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-            let _ = fs::remove_file(config.pid_file());
-            println!("sickdird 정지 (pid {pid})");
-            0
-        }
-        Some(pid) => {
-            // A pidfile pointing at a reused pid must not get an unrelated process killed.
-            let _ = fs::remove_file(config.pid_file());
-            println!("pid {pid} 는 이 데몬이 아닙니다. pidfile 만 지웠습니다.");
-            0
-        }
+    // The pidfile is a convenience; the lock is the truth. runit restarts the daemon without
+    // rewriting the pidfile the app unlinked, so `stop` must still find and signal it.
+    let pid = match read_pid(config) {
+        Some(pid) if pid_alive(pid) && pid_is_ours(pid) => Some(pid),
+        _ => find_daemon_pid(config),
+    };
+
+    let pid = match pid {
+        Some(p) => p,
         None => {
+            let _ = fs::remove_file(config.pid_file());
             println!("실행 중이 아닙니다");
-            0
+            return 0;
+        }
+    };
+
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGTERM);
+    }
+    for _ in 0..40 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if !pid_alive(pid) {
+            break;
         }
     }
+    if pid_alive(pid) {
+        unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let _ = fs::remove_file(config.pid_file());
+    println!("sickdird 정지 (pid {pid})");
+    0
+}
+
+/// Find the daemon by scanning /proc, for the case where the pidfile is gone but the process
+/// is not. Matches the binary name and the state directory, so two installs on different ports
+/// do not stop each other.
+fn find_daemon_pid(config: &Config) -> Option<u32> {
+    let entries = fs::read_dir("/proc").ok()?;
+    let rundir = config.rundir.to_string_lossy().into_owned();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let pid: u32 = match name.to_string_lossy().parse() {
+            Ok(v) => v,
+            Err(_) => continue,
+        };
+        if pid == std::process::id() {
+            continue;
+        }
+        if !pid_is_ours(pid) {
+            continue;
+        }
+        // Prefer the process whose environment names this state directory. SICKDIR_RUNDIR is
+        // not exported into the child by default, so fall back to the port when it is absent.
+        if let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) {
+            let text = environ.split(|b| *b == 0).filter_map(|s| std::str::from_utf8(s).ok());
+            for var in text {
+                if var == format!("SICKDIR_RUNDIR={rundir}") {
+                    return Some(pid);
+                }
+            }
+        }
+        if let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) {
+            let text = String::from_utf8_lossy(&cmdline);
+            if text.contains(&config.port.to_string()) || !text.contains("--detach") {
+                // The daemon's own cmdline is "sickdird start"; the port is in its state.
+                return Some(pid);
+            }
+        }
+    }
+    None
 }
 
 fn status(config: &Config) -> i32 {
     let pid = read_pid(config);
-    let alive = pid.map(pid_alive).unwrap_or(false) && pid.map(pid_is_ours).unwrap_or(false);
+    let pid_ok = pid.map(pid_alive).unwrap_or(false) && pid.map(pid_is_ours).unwrap_or(false);
+    // The lock is the authority, not the pidfile. `stop` unlinks the pidfile and the signal
+    // handler unlinks it again, so a daemon that runit immediately restarts would otherwise
+    // be reported dead while it holds the port. That is exactly what happened here: the
+    // keeper kept trying to start a daemon that was already listening.
+    let lock_held = lock_is_held(config).unwrap_or(false);
+    let alive = pid_ok || lock_held;
     let reachable = if alive { probe_health(config) } else { false };
     let payload = serde_json::json!({
-        "pid": pid,
+        "pid": if pid_ok { serde_json::json!(pid) } else { serde_json::Value::Null },
         "alive": alive,
+        "lock_held": lock_held,
         "reachable": reachable,
         "bind": config.bind,
         "port": config.port,

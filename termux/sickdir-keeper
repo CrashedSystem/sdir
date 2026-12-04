@@ -1,0 +1,134 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# sickdir keeper: lets the app ask for the daemon to be started.
+#
+# The Android app cannot exec a Termux binary, and RUN_COMMAND broadcasts are silently
+# dropped on this device's Termux build (the broadcast returns result=0 and nothing runs).
+# So the direction is reversed: the app drops a request file in shared storage, this script
+# sees it and starts the daemon.
+#
+#   sickdir-keeper start      foreground watcher (run under runit or nohup)
+#   sickdir-keeper stop
+#   sickdir-keeper status
+#
+# Protocol
+#   /sdcard/Download/sickdir-up     app writes  -> start the daemon
+#   /sdcard/Download/sickdir-token  keeper writes -> the app reads the token
+#
+# This file is only meaningful inside Termux; the app's sandbox cannot execute it.
+set -uo pipefail
+
+SHARED="${SICKDIR_SHARED:-/sdcard/Download}"
+UP="$SHARED/sickdir-up"
+TOKEN="$SHARED/sickdir-token"
+LOG="$SHARED/sickdir-keeper.log"
+DEST="${SICKDIR_HOME:-$HOME/sickdir}"
+DAEMON="${SICKDIR_BIN:-}"
+if [ -z "$DAEMON" ]; then
+  if [ -x "$DEST/sickdird" ]; then
+    DAEMON="$DEST/sickdird"
+  else
+    DAEMON="$(cd "$(dirname "$0")/.." && pwd)/target/release/sickdird"
+  fi
+fi
+PIDFILE="${SICKDIR_RUNDIR:-$HOME/.sickdir}/keeper.pid"
+POLL=${SICKDIR_POLL:-1.0}
+
+log() {
+  printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> "$LOG" 2>/dev/null || true
+}
+
+daemon_up() {
+  "$DAEMON" status >/dev/null 2>&1
+}
+
+publish_token() {
+  local token
+  token=$("$DAEMON" token 2>/dev/null) || return 1
+  [ -n "$token" ] || return 1
+  printf '%s\n' "$token" > "$TOKEN" 2>/dev/null || return 1
+  # Shared storage has no per-app permissions; note the exposure in the log rather than
+  # pretending 0600 applies here.
+  chmod 644 "$TOKEN" 2>/dev/null || true
+}
+
+start_daemon() {
+  if daemon_up; then
+    publish_token
+    return 0
+  fi
+  log "starting daemon: $DAEMON"
+  # The exit code is not the answer: under runit, `start` prints "이미 실행 중" and returns 1
+  # for a daemon that is perfectly alive. Ask the daemon instead.
+  "$DAEMON" start --detach >> "$LOG" 2>&1
+  local waited=0
+  while [ "$waited" -lt 6 ]; do
+    if daemon_up; then
+      publish_token && log "daemon up, token published"
+      return 0
+    fi
+    sleep 0.5
+    waited=$((waited + 1))
+  done
+  log "daemon did not come up"
+  return 1
+}
+
+cmd_start() {
+  mkdir -p "$(dirname "$PIDFILE")"
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
+    echo "이미 실행 중 (pid $(cat "$PIDFILE"))"
+    return 0
+  fi
+  echo $$ > "$PIDFILE"
+  log "keeper 시작 (pid $$, daemon $DAEMON)"
+  start_daemon || true
+  while :; do
+    if [ -f "$UP" ]; then
+      log "요청 감지: $UP"
+      start_daemon
+      # Removing the request is what tells the app its request was handled; leaving it would
+      # make every poll look like a new one.
+      rm -f "$UP"
+    fi
+    # A daemon that died on its own is restarted even without a request, so the app does not
+    # have to know it needs to ask again.
+    if ! daemon_up; then
+      log "daemon 이 내려가 있음 — 재시작"
+      start_daemon || true
+    fi
+    sleep "$POLL"
+  done
+}
+
+cmd_stop() {
+  if [ -f "$PIDFILE" ]; then
+    pid=$(cat "$PIDFILE" 2>/dev/null || echo "")
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      rm -f "$PIDFILE"
+      echo "keeper 정지 (pid $pid)"
+      return 0
+    fi
+    rm -f "$PIDFILE"
+  fi
+  echo "실행 중이 아닙니다"
+}
+
+cmd_status() {
+  local running=no pid=""
+  if [ -f "$PIDFILE" ]; then
+    pid=$(cat "$PIDFILE" 2>/dev/null || echo "")
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && running=yes
+  fi
+  printf '{"keeper":%s,"pid":%s,"daemon":"%s","daemon_up":%s,"request":"%s"}\n' \
+    "$([ "$running" = yes ] && echo true || echo false)" \
+    "${pid:-null}" "$DAEMON" \
+    "$(daemon_up && echo true || echo false)" "$UP"
+}
+
+case "${1:-start}" in
+  start) cmd_start ;;
+  stop) cmd_stop ;;
+  status) cmd_status ;;
+  *) echo "사용법: $0 {start|stop|status}" >&2; exit 2 ;;
+esac

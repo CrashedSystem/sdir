@@ -66,6 +66,12 @@ jobs:
           ./target/release/sickdird status | grep -q '"reachable":true'
           ./target/release/sickdird stop
 
+      - name: Lifecycle (pidfile lies, crash recovery, double start)
+        env:
+          SICKDIR_PORT: "8891"
+          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-lifecycle
+        run: bash ./tests/lifecycle.sh
+
   apk:
     name: APK build
     runs-on: ubuntu-latest

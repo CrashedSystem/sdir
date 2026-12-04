@@ -108,7 +108,17 @@ public final class MainActivity extends Activity {
             return true;
         }
         if (prefs.hasToken()) {
+            // A stored token with no daemon is the "I rebooted the phone" case. Ask for it
+            // before giving up, so the user does not have to know the keeper exists.
             api = new Api(prefs.port(), prefs.token());
+            Io.read(() -> Boot.requestStart(prefs.port(), prefs.token()), up -> {
+                if (up) {
+                    load(currentPath);
+                } else {
+                    showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ").\n"
+                            + "Termux 에서 실행해 주세요:\n  " + Boot.manualCommand());
+                }
+            }, error -> showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ")"));
             return true;
         }
         api = null;
