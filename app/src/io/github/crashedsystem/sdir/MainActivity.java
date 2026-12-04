@@ -1665,6 +1665,12 @@ public final class MainActivity extends Activity {
         String requested = intent == null ? null : intent.getStringExtra(EXTRA_START_PATH);
         if (requested != null && !requested.isEmpty()) {
             closeDrawer();
+            // A search left open would keep showing results over the folder `sdir` just asked
+            // for, which reads as the command having done nothing.
+            if (searchBar.getVisibility() == View.VISIBLE) {
+                closeSearch();
+            }
+            searching = false;
             openPathIfFile(requested);
         }
     }

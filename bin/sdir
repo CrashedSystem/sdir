@@ -41,9 +41,19 @@ find_binary() {
 	return 1
 }
 
-# rish is Shizuku's shell; without it there is no way to start an activity from here.
+# How to start an activity, in order of preference.
+#
+# `am` from the termux-am package is the answer for an ordinary user: it is a small app that
+# Termux ships which forwards the am command to Android under Termux's own uid. It needs no
+# root, no Shizuku, no USB cable. That was the whole reason this script used to require rish,
+# and the requirement was wrong - `am` has been installed here all along.
+#
+# rish and adb stay as fallbacks for a device where termux-am is missing: they are strictly
+# more capable, just fussier to set up.
 starter() {
-	if command -v rish >/dev/null 2>&1; then
+	if [ -x "$PREFIX/bin/am" ] || command -v am >/dev/null 2>&1; then
+		echo "am"
+	elif command -v rish >/dev/null 2>&1; then
 		echo "rish"
 	elif command -v adb >/dev/null 2>&1; then
 		echo "adb"
@@ -116,16 +126,34 @@ fi
 
 HOW=$(starter)
 if [ -z "$HOW" ]; then
-	die "rish 나 adb 가 필요합니다 (Shizuku 또는 USB 디버깅)"
+	die "앱을 실행할 방법이 없습니다: pkg install termux-am"
 fi
 
-# The extra is read by MainActivity. One argument, one activity start.
-if [ "$HOW" = "rish" ]; then
-	rish -c "am start -n '$PKG/.MainActivity' -e io.github.crashedsystem.sdir.START_PATH '$TARGET'" >/dev/null 2>&1 \
-		|| die "앱을 열지 못했습니다"
-else
-	adb shell am start -n "$PKG/.MainActivity" -e io.github.crashedsystem.sdir.START_PATH "$TARGET" >/dev/null 2>&1 \
-		|| die "앱을 열지 못했습니다"
-fi
+# START_PATH is read by MainActivity in onCreate and onNewIntent. Paths are passed as a
+# single argv element in every case, so a folder named "my files" works - only the rish branch
+# goes through a shell, and only that one needs the quoting.
+EXTRA="io.github.crashedsystem.sdir.START_PATH"
+case "$HOW" in
+	am)
+		# -f 0x20000000 is FLAG_ACTIVITY_SINGLE_TOP. Without it, `am start` against a
+		# singleTask activity can bring the task forward without delivering the new intent,
+		# and the folder does not change - which looked like sdir being broken.
+		am start -n "$PKG/.MainActivity" -f 0x20000000 -e "$EXTRA" "$TARGET" >/dev/null 2>&1 \
+			|| die "앱을 열지 못했습니다"
+		;;
+	rish)
+		# Single quotes inside single quotes: the path is inside a shell string here.
+		quoted=$(printf '%s' "$TARGET" | sed "s/'/'\\''/g")
+		rish -c "am start -n '$PKG/.MainActivity' -e '$EXTRA' '$quoted'" >/dev/null 2>&1 \
+			|| die "앱을 열지 못했습니다"
+		;;
+	adb)
+		adb shell am start -n "$PKG/.MainActivity" -e "$EXTRA" "$TARGET" >/dev/null 2>&1 \
+			|| die "앱을 열지 못했습니다"
+		;;
+	*)
+		die "앱을 실행할 방법이 없습니다 (termux-am, rish, adb 중 하나 필요)"
+		;;
+esac
 
 printf 'sdir: %s\n' "$TARGET"

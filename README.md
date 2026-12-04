@@ -85,7 +85,11 @@ sdir --token         # 앱이 읽는 토큰
 
 `sdir` 은 데몬이 안 떠 있으면 먼저 띄우고, 토큰을 `/sdcard/Download` 에 갱신하고,
 `am start ... -e START_PATH <경로>` 로 앱을 연다. 앱이 이미 떠 있으면 그 창의 폴더만
-바뀐다(`onNewIntent`). `rish`(Shizuku) 또는 `adb` 가 필요하다.
+바뀐다(`onNewIntent`, `-f 0x20000000` 로 인텐트를 전달해야 한다).
+
+**`am` 만 있으면 된다.** Termux 의 `termux-am` 패키지가 `am` 명령을 제공하고, 그것은
+Shizuku 도 USB 도 root 도 필요 없다 — Termux 앱 자신의 권한으로 안드로이드에 전달한다.
+`rish` 와 `adb` 는 `termux-am` 이 없는 기기를 위한 차선이다.
 
 설치:
 
