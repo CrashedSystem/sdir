@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark theme. Same names as values/colors.xml; Android picks this file when the system is
+         in dark mode, and again whenever it changes. Nothing here is read from Java, so a theme
+         switch needs no relaunch and no code path.
+
+         The surfaces are fterm's, so the two apps look like they came from one hand on the
+         same phone. Text clears 4.5:1 against @color/bg. -->
+    <color name="bg">#FF0E1116</color>
+    <color name="bg_elev">#FF161B22</color>
+    <color name="bg_row">#FF1B2230</color>
+    <color name="bg_row_press">#FF273043</color>
+    <color name="fg">#FFE6EDF3</color>
+    <color name="fg_dim">#FF9AA7B8</color>
+    <color name="fg_faint">#FF7C8A9C</color>
+    <color name="accent">#FF4DA3FF</color>
+    <color name="divider">#FF222B38</color>
+    <color name="danger">#FFFF6B6B</color>
+    <color name="dir">#FF6FB6FF</color>
+    <color name="sel">#FF25405F</color>
+
+    <color name="image_tint">#FF7FD1A6</color>
+    <color name="video_tint">#FFD9A26B</color>
+    <color name="audio_tint">#FFC79BE0</color>
+    <color name="code_tint">#FF8FB8E8</color>
+    <color name="archive_tint">#FFE8C46B</color>
+    <color name="pdf_tint">#FFE88F8F</color>
+    <!-- Drawer scrim. Lighter in night mode: a heavy black overlay over an already dark
+         screen reads as a broken render rather than a dimmed background. -->
+    <color name="scrim">#99000000</color>
+</resources>

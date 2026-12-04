@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Toolbar and row glyphs: the secondary text color in both themes, so an icon is never
+     stronger than the label beside it. -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:color="@color/fg_dim" />
+</selector>

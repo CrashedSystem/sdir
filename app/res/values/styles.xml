@@ -1,18 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <!--
+        Light theme. The dark counterpart is in values-night/styles.xml with the same names.
+
+        Theme.Material.Light is the platform parent available from API 26; Theme.DeviceDefault
+        .DayNight would be the modern spelling but it only exists from API 29, and minSdk here
+        is 26. Two files with the same style names is the pre-29 way to get day/night, and it
+        still works on 36 - the resource system picks the file, not the framework theme.
+
+        uiMode is in each activity's configChanges, so a system theme switch re-creates the view
+        hierarchy without killing the process and the folder stays where it was.
+    -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:textColorPrimary">@color/fg</item>
         <item name="android:textColorSecondary">@color/fg_dim</item>
-        <item name="android:windowLightStatusBar">false</item>
+        <!-- Dark icons, because the status bar is light here. -->
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
     </style>
 
-    <style name="DialogTheme" parent="@android:style/Theme.Material.Dialog.NoActionBar">
-        <item name="android:windowBackground">@color/bg_elev</item>
+    <!-- Dialogs share the parent, so an AlertDialog is never a dark panel on a light screen. -->
+    <style name="DialogTheme" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:textColorPrimary">@color/fg</item>
+        <item name="android:textColorSecondary">@color/fg_dim</item>
+        <item name="android:windowBackground">@color/bg_elev</item>
     </style>
 </resources>

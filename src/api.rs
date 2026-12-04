@@ -53,6 +53,7 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
     let path = match req.path.as_str() {
         "/api/health" => return Response::ok(stats.clone()),
         "/api/roots" => return roots_response(config),
+        "/api/places" => return places_response(config),
         "/api/list" => return list_response(config, req),
         "/api/stat" => return stat_response(config, req),
         "/api/search" => return search_response(config, req),
@@ -65,6 +66,7 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
         "/api/delete" => return audit(req, delete_response(config, req)),
         "/api/usage" => return usage_response(config, req),
         "/api/thumb" => return crate::thumb::route(config, req),
+        "/api/extract" | "/api/extract/status" => return crate::extract::route(config, req),
         other => other.to_string(),
     };
 
@@ -121,6 +123,49 @@ fn roots_response(config: &Config) -> Response {
         })
         .collect();
     Response::ok(json!({ "roots": roots, "home": config.home.to_string_lossy() }))
+}
+
+/// A named place: the sidebar's rows. More useful than a bare root list because "Downloads"
+/// is what a person looks for, not "/storage/emulated/0/Download".
+#[derive(Serialize)]
+pub struct Place {
+    name: &'static str,
+    label: &'static str,
+    path: String,
+    icon: &'static str,
+    exists: bool,
+}
+
+fn places_response(config: &Config) -> Response {
+    let home = config.home.to_string_lossy().into_owned();
+    let shared = "/storage/emulated/0";
+    let candidates: Vec<(&'static str, &'static str, String, &'static str)> = vec![
+        ("home", "홈", home.clone(), "home"),
+        ("projects", "프로젝트", format!("{home}/projects"), "folder"),
+        ("downloads", "Termux 다운로드", format!("{home}/downloads"), "download"),
+        ("shared", "내부 저장소", shared.to_string(), "storage"),
+        ("dcim", "사진", format!("{shared}/DCIM"), "image"),
+        ("pictures", "Pictures", format!("{shared}/Pictures"), "image"),
+        ("download", "다운로드", format!("{shared}/Download"), "download"),
+        ("documents", "문서", format!("{shared}/Documents"), "document"),
+        ("movies", "동영상", format!("{shared}/Movies"), "video"),
+        ("music", "음악", format!("{shared}/Music"), "audio"),
+    ];
+
+    let places: Vec<Place> = candidates
+        .into_iter()
+        .filter(|(_, _, path, _)| config::inside_roots(Path::new(path), &config.roots))
+        .filter(|(_, _, path, _)| Path::new(path).is_dir())
+        .map(|(name, label, path, icon)| Place {
+            name,
+            label,
+            exists: Path::new(&path).exists(),
+            path,
+            icon,
+        })
+        .collect();
+
+    Response::ok(json!({ "places": places, "home": home }))
 }
 
 fn is_writable(path: &Path) -> bool {

@@ -4,18 +4,21 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 /**
  * Rows for the folder listing.
  *
- * <p>Selection is by path rather than by position: a refresh rebuilds the backing list, and a
- * position-based selection would then silently point at a different file. Multi-select is
- * only entered from a long press, so a plain tap never has to be undone.
+ * <p>Finder's list: an icon, the name, and the size/date pushed to the right edge as one
+ * column. Stacking metadata under the name is what a settings screen does; this is a file list,
+ * and the eye should be able to run down the names without reading numbers.
+ *
+ * <p>Selection is by path rather than position, because a refresh rebuilds the list and a
+ * position-based selection would then point at a different file.
  */
 final class EntryAdapter extends BaseAdapter {
 
@@ -27,8 +30,6 @@ final class EntryAdapter extends BaseAdapter {
         if (entries != null) {
             items.addAll(entries);
         }
-        // Drop selections whose file is no longer listed; keeping them would arm a delete
-        // against something the user can no longer see.
         selected.removeIf(path -> {
             for (Api.Entry e : items) {
                 if (e.path.equals(path)) {
@@ -45,6 +46,9 @@ final class EntryAdapter extends BaseAdapter {
     }
 
     Api.Entry get(int position) {
+        if (position < 0 || position >= items.size()) {
+            return null;
+        }
         return items.get(position);
     }
 
@@ -77,12 +81,6 @@ final class EntryAdapter extends BaseAdapter {
         notifyDataSetChanged();
     }
 
-    void selectOnly(Api.Entry entry) {
-        selected.clear();
-        selected.add(entry.path);
-        notifyDataSetChanged();
-    }
-
     boolean isSelected(Api.Entry entry) {
         return selected.contains(entry.path);
     }
@@ -102,9 +100,9 @@ final class EntryAdapter extends BaseAdapter {
 
     @Override
     public long getItemId(int position) {
-        // AbsListView asks for an id before it has checked the count, so a position past the
-        // end is a normal call rather than a caller error. Returning NO_ID keeps that from
-        // turning into a crash on an empty folder.
+        // AbsListView asks for an id before checking the count, so a position past the end is a
+        // normal call rather than a caller error; returning NO_ID avoids a crash on an empty
+        // folder.
         if (position < 0 || position >= items.size()) {
             return android.widget.AdapterView.INVALID_ROW_ID;
         }
@@ -120,57 +118,25 @@ final class EntryAdapter extends BaseAdapter {
         }
         Api.Entry entry = items.get(position);
 
-        TextView badge = row.findViewById(R.id.badge);
+        ImageView icon = row.findViewById(R.id.icon);
         TextView name = row.findViewById(R.id.name);
         TextView meta = row.findViewById(R.id.meta);
-        TextView chevron = row.findViewById(R.id.chevron);
+        ImageView chevron = row.findViewById(R.id.chevron);
 
-        String badgeText = Fmt.badge(entry);
-        badge.setText(badgeText.isEmpty() ? "▸" : badgeText);
-        badge.setTextColor(row.getContext().getColor(
-                entry.isDir() ? R.color.dir : badgeColor(entry.preview)));
+        icon.setImageResource(Kinds.iconFor(entry));
+        icon.setImageTintList(android.content.res.ColorStateList.valueOf(
+                row.getContext().getColor(Kinds.tintFor(entry))));
 
         name.setText(entry.name);
-        // A hidden file stays dim even when shown, so it does not read as a normal entry.
         name.setAlpha(entry.hidden ? 0.55f : 1f);
 
-        String detail = Fmt.subtitle(entry);
-        if (entry.isDir() && entry.mtimeText != null && !entry.mtimeText.isEmpty()) {
-            meta.setText(detail.equals("폴더") ? entry.mtimeText : detail + " · " + entry.mtimeText);
-        } else {
-            meta.setText(detail + (entry.mtimeText.isEmpty() ? "" : " · " + entry.mtimeText));
-        }
+        // Size for files, another folder's date for directories: a folder has no size worth
+        // showing without walking it, and the date is what tells two similar folders apart.
+        meta.setText(entry.isDir() ? "" : Fmt.size(entry.size));
+        chevron.setVisibility(entry.isDir() ? View.VISIBLE : View.INVISIBLE);
 
-        chevron.setText(entry.isDir() ? "›" : "");
-        chevron.setTextColor(row.getContext().getColor(R.color.fg_faint));
-
-        row.setBackgroundResource(isSelected(entry) ? R.drawable.row_bg : R.drawable.row_bg);
         row.setActivated(isSelected(entry));
-        row.setContentDescription(entry.name + ", " + (entry.isDir() ? "폴더" : detail));
+        row.setContentDescription(entry.name + ", " + (entry.isDir() ? "폴더" : Fmt.size(entry.size)));
         return row;
-    }
-
-    private static int badgeColor(String preview) {
-        switch (preview == null ? "" : preview) {
-            case "image":
-                return R.color.image_tint;
-            case "video":
-                return R.color.video_tint;
-            case "audio":
-                return R.color.audio_tint;
-            case "code":
-                return R.color.code_tint;
-            case "archive":
-                return R.color.archive_tint;
-            case "pdf":
-                return R.color.pdf_tint;
-            default:
-                return R.color.fg_dim;
-        }
-    }
-
-    /** Lowercased name for the search filter, computed once per item rather than per keystroke. */
-    static String fold(String s) {
-        return s == null ? "" : s.toLowerCase(Locale.ROOT);
     }
 }

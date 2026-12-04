@@ -99,6 +99,7 @@ public final class PreviewActivity extends Activity {
         spinnerLp.topMargin = dp(64);
         root.addView(spinner, spinnerLp);
 
+        Insets.apply(root);
         setContentView(root);
         // Same reason as the editor: the system back gesture on 33+ does not reach
         // onBackPressed(), and this activity does not override it at all.
@@ -158,6 +159,7 @@ public final class PreviewActivity extends Activity {
             view.setImageBitmap(bitmap);
             view.setAdjustViewBounds(true);
             view.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            // Black in both themes on purpose: a photo mat should not become the page color.
             view.setBackgroundColor(0xFF000000);
             root.addView(view, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));

@@ -37,14 +37,15 @@ final class FolderPicker {
         box.setPadding(pad, pad / 2, pad, 0);
 
         TextView here = new TextView(context);
-        here.setTextColor(0xFF9AA7B8);
+        here.setTextColor(context.getColor(R.color.fg_dim));
         here.setTextSize(11);
         here.setMaxLines(2);
         here.setText(Fmt.shortPath(startPath, 60));
         box.addView(here);
 
         ProgressBar spinner = new ProgressBar(context);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xFF4DA3FF));
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
+                context.getColor(R.color.accent)));
         LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         spinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -53,7 +54,7 @@ final class FolderPicker {
         box.addView(spinner, spinnerLp);
 
         ListView list = new ListView(context);
-        list.setBackgroundColor(0xFF161B22);
+        list.setBackgroundColor(context.getColor(R.color.bg_elev));
         list.setDivider(null);
         FoldAdapter adapter = new FoldAdapter(context);
         list.setAdapter(adapter);
@@ -143,7 +144,7 @@ final class FolderPicker {
             TextView view = convert instanceof TextView ? (TextView) convert : new TextView(context);
             String path = rows.get(position);
             view.setText("▸  " + Fmt.baseName(path));
-            view.setTextColor(0xFFE6EDF3);
+            view.setTextColor(context.getColor(R.color.fg));
             view.setTextSize(14);
             int pad = (int) (14 * context.getResources().getDisplayMetrics().density);
             view.setPadding(pad, pad, pad, pad);

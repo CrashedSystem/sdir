@@ -138,7 +138,9 @@ public final class EditorActivity extends Activity {
         status.setBackgroundColor(getColor(R.color.bg_elev));
         root.addView(status);
 
-        Insets.apply(root);
+        // The keyboard inset, not just the bars: this screen exists to be typed into, and
+        // targetSdk 36 ignores adjustResize, so without this the keyboard covers the file.
+        Insets.applyWithIme(root);
         setContentView(root);
         installBack();
         load();

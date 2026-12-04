@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/bg_elev" />
+    <!-- A pale wash behind the folder so the mark reads on both a light and a dark launcher
+         wallpaper. The foreground carries its own colors, so this is the only themable part. -->
+    <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_foreground" />
+    <!-- Themed icons (Android 13+) tint this single-color version to the system accent. -->
+    <monochrome android:drawable="@drawable/ic_launcher_mono" />
 </adaptive-icon>

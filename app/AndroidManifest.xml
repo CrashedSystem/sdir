@@ -29,13 +29,22 @@
             android:name="io.github.crashedsystem.sickdir.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Passes a cached copy of a Termux file to another app ("앱으로 열기"). Needed
+             because this app cannot hand out a file:// path it does not own, and for an APK the
+             package installer is the only useful destination. -->
+        <provider
+            android:name="io.github.crashedsystem.sickdir.ShareProvider"
+            android:authorities="io.github.crashedsystem.sickdir.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <activity
             android:name="io.github.crashedsystem.sickdir.EditorActivity"

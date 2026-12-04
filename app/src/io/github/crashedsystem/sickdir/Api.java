@@ -85,6 +85,14 @@ final class Api {
         final List<Entry> entries = new ArrayList<>();
     }
 
+    static final class Place {
+        String name;
+        String label;
+        String path;
+        String icon;
+        boolean exists;
+    }
+
     static final class Root {
         String name;
         String label;
@@ -115,6 +123,23 @@ final class Api {
         JSONArray arr = o.optJSONArray("entries");
         for (int i = 0; arr != null && i < arr.length(); i++) {
             out.entries.add(Entry.from(arr.optJSONObject(i)));
+        }
+        return out;
+    }
+
+    List<Place> places() throws IOException {
+        JSONObject o = get("/api/places");
+        List<Place> out = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("places");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject r = arr.optJSONObject(i);
+            Place place = new Place();
+            place.name = r.optString("name");
+            place.label = r.optString("label");
+            place.path = r.optString("path");
+            place.icon = r.optString("icon");
+            place.exists = r.optBoolean("exists");
+            out.add(place);
         }
         return out;
     }
@@ -215,6 +240,35 @@ final class Api {
     String copyOrMove(String path, String dest, boolean move) throws IOException {
         JSONObject o = post(move ? "/api/move" : "/api/copy", obj("path", path, "dest", dest));
         return o.optString("path", dest);
+    }
+
+    /** Asks the daemon to unpack an archive beside itself. Returns the job record. */
+    JSONObject extract(String path) throws IOException {
+        return post("/api/extract", obj("path", path));
+    }
+
+    JSONObject extractStatus(long job) throws IOException {
+        return get("/api/extract/status", "job", String.valueOf(job));
+    }
+
+    /** Exposed for the share provider, which has an extension and no Api instance. */
+    static String mimeForExtension(String ext) {
+        switch (ext == null ? "" : ext) {
+            case "png": return "image/png";
+            case "jpg": case "jpeg": return "image/jpeg";
+            case "webp": return "image/webp";
+            case "gif": return "image/gif";
+            case "mp4": return "video/mp4";
+            case "mkv": return "video/x-matroska";
+            case "mp3": return "audio/mpeg";
+            case "m4a": return "audio/mp4";
+            case "pdf": return "application/pdf";
+            case "zip": return "application/zip";
+            case "apk": return "application/vnd.android.package-archive";
+            case "json": return "application/json";
+            case "txt": case "md": case "log": return "text/plain";
+            default: return "application/octet-stream";
+        }
     }
 
     void writeText(String path, String content, boolean overwrite) throws IOException {

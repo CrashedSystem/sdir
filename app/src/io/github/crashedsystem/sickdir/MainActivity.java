@@ -4,21 +4,21 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Menu;
-import android.view.MenuItem;
+import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.EditText;
 import android.widget.GridView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.PopupMenu;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -26,11 +26,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The folder browser.
+ * The browser, in the shape of a Finder window.
  *
- * <p>Navigation is path-based and the back gesture walks up the tree, which is the one
- * behaviour a file manager cannot get wrong. Selection is entered only by a long press, so a
- * tap always means "open".
+ * <p>Four things a file manager needs that a list of rows does not give you: places on the left
+ * so a known folder is one tap, a breadcrumb so you can see and jump the path, a view switch
+ * because pictures want a grid and names want a list, and a status line saying how much is
+ * here. All four are on screen at once.
+ *
+ * <p>Navigation state is a {@link Trail}, not a single parent: back retraces where you were.
  */
 public final class MainActivity extends Activity {
 
@@ -51,14 +54,20 @@ public final class MainActivity extends Activity {
     private TextView emptyHint;
     private ProgressBar spinner;
     private TextView title;
-    private TextView subtitle;
+    private TextView statusLeft;
+    private TextView statusRight;
+    private LinearLayout crumbs;
+    private LinearLayout placeList;
+    private View drawerPanel;
+    private View scratch;
+    private ImageView btnView;
+    private TextView drawerInfo;
 
     private String currentPath = "~";
     private String parentPath;
-    /** Where the user came from, so back retraces the visit rather than guessing a parent. */
     private final Trail trail = new Trail();
-    /** Set when the user is mid-search; back returns to the folder instead of the tree. */
     private boolean searching;
+    private boolean drawerOpen;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -75,10 +84,23 @@ public final class MainActivity extends Activity {
         emptyHint = findViewById(R.id.emptyHint);
         spinner = findViewById(R.id.spinner);
         title = findViewById(R.id.title);
-        subtitle = findViewById(R.id.subtitle);
+        statusLeft = findViewById(R.id.statusLeft);
+        statusRight = findViewById(R.id.statusRight);
+        crumbs = findViewById(R.id.crumbs);
+        placeList = findViewById(R.id.placeList);
+        drawerPanel = findViewById(R.id.drawerPanel);
+        scratch = findViewById(R.id.scratch);
+        btnView = findViewById(R.id.btnView);
+        drawerInfo = findViewById(R.id.drawerInfo);
 
         adapter = new EntryAdapter();
         list.setAdapter(adapter);
+        list.setOnItemClickListener(this::onRowClick);
+        list.setOnItemLongClickListener((parent, view, position, id) -> {
+            adapter.toggle(adapter.get(position));
+            refreshSelectionUi();
+            return true;
+        });
 
         gridAdapter = new GridAdapter();
         grid.setAdapter(gridAdapter);
@@ -88,22 +110,19 @@ public final class MainActivity extends Activity {
             refreshSelectionUi();
             return true;
         });
-        list.setOnItemClickListener(this::onRowClick);
-        list.setOnItemLongClickListener((parent, view, position, id) -> {
-            adapter.toggle(adapter.get(position));
-            refreshSelectionUi();
-            return true;
-        });
 
-        Insets.apply(findViewById(android.R.id.content));
-
-        // Without this, the back gesture on Android 13+ never reaches handleBack(): the
-        // predictive back system calls the registered callback, not onBackPressed().
         Back.install(this, this::handleBack);
+        // targetSdk 36 draws under the status bar and the gesture handle. The content column
+        // takes the inset as padding; the drawer panel takes only the top, because its bottom
+        // edge is the screen edge.
+        Insets.apply(findViewById(R.id.main));
+        Insets.applyTop(findViewById(R.id.drawerPanel));
 
+        findViewById(R.id.btnPlaces).setOnClickListener(v -> toggleDrawer());
+        scratch.setOnClickListener(v -> closeDrawer());
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
         findViewById(R.id.btnSearch).setOnClickListener(v -> promptSearch());
-        findViewById(R.id.fab).setOnClickListener(v -> promptNewFolder());
+        btnView.setOnClickListener(v -> toggleLayout());
 
         currentPath = prefs.lastPath();
         String requested = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_START_PATH);
@@ -114,8 +133,7 @@ public final class MainActivity extends Activity {
             return;
         }
         thumbs = new Thumbs(prefs.port(), prefs.token());
-        // A START_PATH that names a file opens it the way a tap would, so the editor and the
-        // preview are reachable from outside the app (a script, another app, a check).
+        loadPlaces();
         if (requested != null && !requested.isEmpty()) {
             openPathIfFile(requested);
             return;
@@ -124,114 +142,67 @@ public final class MainActivity extends Activity {
         load(currentPath);
     }
 
-    // ------------------------------------------------------------------ token
+    // ------------------------------------------------------------------ drawer
 
-    /**
-     * Make sure there is a token to talk to the daemon with.
-     *
-     * <p>Order matters: retry the bridge first, because the daemon may have been restarted
-     * after {@code reset-token}; only then fall back to what was stored, and only then ask.
-     */
-    private boolean ensureToken() {
-        TokenBridge.Result result = bridge.read();
-        if (result.found) {
-            if (bridge.changedSinceLastSeen(result.token) || !result.token.equals(prefs.token())) {
-                prefs.token(result.token);
-                api = new Api(prefs.port(), result.token);
-                return true;
-            }
-            api = new Api(prefs.port(), prefs.token());
-            return true;
+    private void toggleDrawer() {
+        if (drawerOpen) {
+            closeDrawer();
+            return;
         }
-        if (prefs.hasToken()) {
-            // A stored token with no daemon is the "I rebooted the phone" case. Ask for it
-            // before giving up, so the user does not have to know the keeper exists.
-            api = new Api(prefs.port(), prefs.token());
-            Io.read(() -> Boot.requestStart(prefs.port(), prefs.token()), up -> {
-                if (up) {
-                    load(currentPath);
-                } else {
-                    showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ").\n"
-                            + "Termux 에서 실행해 주세요:\n  " + Boot.manualCommand());
-                }
-            }, error -> showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ")"));
-            return true;
-        }
-        api = null;
-        showSetup(result.detail);
-        return false;
+        loadPlaces();
+        drawerOpen = true;
+        drawerPanel.setVisibility(View.VISIBLE);
+        scratch.setVisibility(View.VISIBLE);
+        drawerPanel.setTranslationX(-drawerPanel.getWidth());
+        drawerPanel.animate().translationX(0).setDuration(180).start();
+        scratch.setAlpha(0f);
+        scratch.animate().alpha(1f).setDuration(180).start();
     }
 
-    private void showSetup(String detail) {
-        spinner.setVisibility(View.GONE);
-        list.setVisibility(View.GONE);
-        empty.setVisibility(View.VISIBLE);
-        emptyTitle.setText("데몬에 연결되지 않았습니다");
-        emptyHint.setText(detail
-                + "\n\nTermux 에서 아래를 실행한 뒤 다시 열어 주세요:\n"
-                + "sickdird token > /sdcard/Download/sickdir-token");
-
-        AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.DialogTheme);
-        b.setTitle("연결 설정");
-        b.setMessage(detail);
-        b.setPositiveButton("저장소 권한", (d, w) -> {
-            try {
-                startActivity(TokenBridge.allFilesIntent());
-            } catch (Exception e) {
-                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
-            }
-        });
-        b.setNeutralButton("다시 읽기", (d, w) -> {
-            if (ensureToken()) {
-                list.setVisibility(View.VISIBLE);
-                empty.setVisibility(View.GONE);
-                load(currentPath);
-            } else {
-                showSetup(bridge.read().detail);
-            }
-        });
-        b.setNegativeButton("토큰 직접 입력", (d, w) -> promptManualToken());
-        b.show();
-    }
-
-    private void promptManualToken() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad / 2, pad, 0);
-
-        EditText input = new EditText(this);
-        input.setHint("64자 토큰");
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setTextColor(getColor(R.color.fg));
-        box.addView(input, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("토큰 입력")
-                .setView(box)
-                .setPositiveButton("연결", (d, w) -> {
-                    String token = input.getText().toString().trim();
-                    prefs.token(token);
-                    api = new Api(prefs.port(), token);
-                    list.setVisibility(View.VISIBLE);
-                    empty.setVisibility(View.GONE);
-                    load(currentPath);
+    private void closeDrawer() {
+        if (!drawerOpen) {
+            return;
+        }
+        drawerOpen = false;
+        drawerPanel.animate()
+                .translationX(-drawerPanel.getWidth())
+                .setDuration(150)
+                .withEndAction(() -> {
+                    drawerPanel.setVisibility(View.GONE);
+                    scratch.setVisibility(View.GONE);
                 })
-                .setNegativeButton("취소", null)
-                .show();
+                .start();
+    }
+
+    private void loadPlaces() {
+        if (api == null) {
+            return;
+        }
+        Io.read(api::places, places -> {
+            placeList.removeAllViews();
+            for (Api.Place place : places) {
+                View row = getLayoutInflater().inflate(R.layout.row_place, placeList, false);
+                ImageView icon = row.findViewById(R.id.placeIcon);
+                TextView label = row.findViewById(R.id.placeLabel);
+                icon.setImageResource(Kinds.iconForPlace(place.icon));
+                label.setText(place.label);
+                row.setSelected(place.path.equals(currentPath));
+                row.setOnClickListener(v -> {
+                    closeDrawer();
+                    trail.clear();
+                    trail.push(place.path);
+                    load(place.path);
+                });
+                placeList.addView(row);
+            }
+            drawerInfo.setText(Fmt.shortPath(currentPath, 30));
+        }, error -> drawerInfo.setText("장소를 읽을 수 없습니다"));
     }
 
     // ------------------------------------------------------------------ listing
 
     private void load(String path) {
         load(path, false);
-    }
-
-    /** Enter a folder the user chose, recording it in the trail. */
-    private void enter(String path) {
-        trail.push(path);
-        load(path);
     }
 
     private void load(String path, boolean keepSelection) {
@@ -249,33 +220,27 @@ public final class MainActivity extends Activity {
                     parentPath = listing.parent;
                     searching = false;
                     prefs.lastPath(listing.path);
-                    if (trail.current() == null) {
-                        trail.push(listing.path);
-                    } else if (!requested.equals(listing.path)) {
-                        // The daemon answered with a canonical path (`~` -> the absolute home),
-                        // so the entry the user pushed is not the one we now hold.
-                        trail.replaceTop(listing.path);
-                    }
                     if (!keepSelection) {
                         adapter.clearSelection();
+                        gridAdapter.clearSelection();
                     }
                     adapter.setItems(listing.entries);
                     gridAdapter.setThumbs(thumbs);
                     gridAdapter.setItems(listing.entries);
-                    updateHeader(listing.name, listing.path, listing.dirs, listing.files);
+                    title.setText(listing.name == null || listing.name.isEmpty()
+                            ? "sickdir" : listing.name);
+                    buildCrumbs(listing.path);
                     updateEmpty(listing.entries.isEmpty());
-                    refreshSelectionUi();
                     applyLayout();
-                    // Only when there is a row to select: calling this on an empty list asks
-                    // AbsListView for item 0's id and it indexes the adapter unconditionally.
+                    updateStatus(listing);
+                    refreshSelectionUi();
+                    loadPlaces();
                     if (!listing.entries.isEmpty()) {
                         list.setSelection(0);
                     }
                 },
                 error -> {
                     spinner.setVisibility(View.GONE);
-                    // A folder that vanished (deleted from Termux, storage unmounted) is
-                    // recoverable: step up rather than leaving the screen stuck on an error.
                     if (currentPath != null && !currentPath.equals(requested)) {
                         load(currentPath);
                         return;
@@ -285,10 +250,79 @@ public final class MainActivity extends Activity {
                 });
     }
 
-    private void updateHeader(String name, String path, int dirs, int files) {
-        title.setText(name == null || name.isEmpty() ? "sickdir" : name);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        subtitle.setText(Fmt.shortPath(path, 54) + " · " + Fmt.count(dirs, files));
+    /**
+     * Breadcrumb: one chip per path segment, so jumping up three levels is one tap instead of
+     * three back presses.
+     */
+    private void buildCrumbs(String path) {
+        crumbs.removeAllViews();
+        List<String[]> parts = new ArrayList<>();
+        parts.add(new String[]{"sickdir", "/"});
+
+        String[] segments = path.split("/");
+        StringBuilder accumulate = new StringBuilder();
+        for (String segment : segments) {
+            if (segment.isEmpty()) {
+                continue;
+            }
+            accumulate.append('/').append(segment);
+            parts.add(new String[]{segment, accumulate.toString()});
+        }
+
+        if (parts.size() > 4) {
+            // A deep Termux path has more segments than a phone can show; keep the root, an
+            // ellipsis that jumps two up, and the last two.
+            List<String[]> trimmed = new ArrayList<>();
+            trimmed.add(parts.get(0));
+            trimmed.add(new String[]{"…", parts.get(parts.size() - 3)[1]});
+            trimmed.add(parts.get(parts.size() - 2));
+            trimmed.add(parts.get(parts.size() - 1));
+            parts = trimmed;
+        }
+
+        for (int i = 0; i < parts.size(); i++) {
+            String[] part = parts.get(i);
+            boolean last = i == parts.size() - 1;
+            TextView chip = new TextView(this);
+            chip.setText(part[0]);
+            chip.setTextSize(12);
+            chip.setMaxLines(1);
+            chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            chip.setPadding(dp(6), dp(3), dp(6), dp(3));
+            chip.setTextColor(getColor(last ? R.color.fg : R.color.accent));
+            if (last) {
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+            } else {
+                final String target = part[1];
+                chip.setOnClickListener(v -> {
+                    trail.truncateTo(target);
+                    if (!trail.canGoBack() && !currentPath.equals(target)) {
+                        trail.clear();
+                        trail.push(target);
+                    }
+                    load(target);
+                });
+            }
+            crumbs.addView(chip);
+
+            if (!last) {
+                TextView sep = new TextView(this);
+                sep.setText("›");
+                sep.setTextSize(12);
+                sep.setTextColor(getColor(R.color.fg_faint));
+                sep.setPadding(dp(1), 0, dp(1), 0);
+                crumbs.addView(sep);
+            }
+        }
+    }
+
+    private void updateStatus(Api.Listing listing) {
+        statusLeft.setText(Fmt.count(listing.dirs, listing.files));
+        long bytes = 0;
+        for (Api.Entry entry : listing.entries) {
+            bytes += entry.size;
+        }
+        statusRight.setText(bytes > 0 ? Fmt.size(bytes) + " · 항목 " + listing.entries.size() : "");
     }
 
     private void updateEmpty(boolean isEmpty) {
@@ -297,67 +331,44 @@ public final class MainActivity extends Activity {
             return;
         }
         empty.setVisibility(View.VISIBLE);
-        emptyTitle.setText("폴더가 비어 있습니다");
-        emptyHint.setText("아래 + 버튼으로 새 폴더를 만들 수 있습니다");
+        emptyTitle.setText("비어 있음");
+        emptyHint.setText("오른쪽 위 메뉴에서 새 폴더를 만들 수 있습니다");
     }
 
     private void refreshSelectionUi() {
-        int count = adapter.selectedCount();
+        boolean gridMode = grid.getVisibility() == View.VISIBLE;
+        int count = gridMode ? gridAdapter.selectedCount() : adapter.selectedCount();
         if (count == 0) {
             title.setTypeface(Typeface.DEFAULT_BOLD);
             if (parentPath != null) {
-                subtitle.setText(Fmt.shortPath(currentPath, 54));
+                String name = Fmt.baseName(currentPath);
+                title.setText(name.isEmpty() ? currentPath : name);
             }
             return;
         }
         title.setText(count + "개 선택");
-        List<String> names = new ArrayList<>();
-        for (String path : adapter.selectedPaths()) {
-            names.add(Fmt.baseName(path));
+        List<String> names = gridMode ? gridAdapter.selectedPaths() : adapter.selectedPaths();
+        List<String> labels = new ArrayList<>();
+        for (String path : names) {
+            labels.add(Fmt.baseName(path));
         }
-        subtitle.setText(android.text.TextUtils.join(", ", names.subList(0, Math.min(3, names.size())))
-                + (names.size() > 3 ? " 외 " + (names.size() - 3) + "개" : ""));
+        statusLeft.setText(TextUtils.join(", ", labels.subList(0, Math.min(2, labels.size())))
+                + (labels.size() > 2 ? " 외 " + (labels.size() - 2) + "개" : ""));
     }
 
-    // ------------------------------------------------------------------ row actions
-
-    private void onRowClick(AdapterView<?> parent, View view, int position, long id) {
-        Api.Entry entry = adapter.get(position);
-        if (adapter.isSelecting()) {
-            adapter.toggle(entry);
-            refreshSelectionUi();
-            return;
-        }
-        if (entry.isDir()) {
-            enter(entry.path);
-            return;
-        }
-        openFile(entry);
-    }
-
-    private void onGridClick(AdapterView<?> parent, View view, int position, long id) {
-        Api.Entry entry = gridAdapter.get(position);
-        if (gridAdapter.isSelecting()) {
-            gridAdapter.toggle(entry);
-            refreshSelectionUi();
-            return;
-        }
-        if (entry.isDir()) {
-            enter(entry.path);
-            return;
-        }
-        openFile(entry);
-    }
+    // ------------------------------------------------------------------ view mode
 
     /**
-     * Show the layout the user last chose, and only offer the grid when it would help: a
-     * grid of nine folders with no pictures is worse than the list.
+     * The grid is only offered when there is a picture to show: a grid of nine folders is
+     * worse than the list, so the button switches between list and grid-of-images and refuses
+     * to pretend otherwise.
      */
     private void applyLayout() {
         boolean gridMode = prefs.grid() && hasImages();
         grid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
         list.setVisibility(gridMode ? View.GONE : View.VISIBLE);
-        // The empty state and the spinner sit above both, so nothing to do for them here.
+        btnView.setImageResource(gridMode ? R.drawable.ic_view_list : R.drawable.ic_view_grid);
+        btnView.setAlpha(hasImages() ? 1f : 0.4f);
     }
 
     private boolean hasImages() {
@@ -371,15 +382,54 @@ public final class MainActivity extends Activity {
 
     private void toggleLayout() {
         if (!hasImages()) {
-            toast("이 폴더에는 미리 볼 사진이 없습니다");
+            toast("이 폴더에는 사진이 없습니다");
             return;
         }
         prefs.grid(!prefs.grid());
         applyLayout();
     }
 
+    // ------------------------------------------------------------------ row actions
+
+    private void onRowClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
+        Api.Entry entry = adapter.get(position);
+        if (adapter.isSelecting()) {
+            adapter.toggle(entry);
+            refreshSelectionUi();
+            return;
+        }
+        if (entry.isDir()) {
+            enter(entry.path);
+            return;
+        }
+        openFile(entry);
+    }
+
+    private void onGridClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
+        Api.Entry entry = gridAdapter.get(position);
+        if (gridAdapter.isSelecting()) {
+            gridAdapter.toggle(entry);
+            refreshSelectionUi();
+            return;
+        }
+        if (entry.isDir()) {
+            enter(entry.path);
+            return;
+        }
+        openFile(entry);
+    }
+
+    private void enter(String path) {
+        trail.push(path);
+        load(path);
+    }
+
     private void openFile(Api.Entry entry) {
-        if ("none".equals(entry.preview) || "archive".equals(entry.preview)) {
+        if ("archive".equals(entry.preview)) {
+            showArchive(entry);
+            return;
+        }
+        if ("none".equals(entry.preview)) {
             showInfo(entry);
             return;
         }
@@ -397,26 +447,11 @@ public final class MainActivity extends Activity {
         startActivity(intent);
     }
 
-    /** Open `path` directly when it is a file; otherwise fall through to listing it. */
+    /** Open `path` directly when it is a file; otherwise list it. */
     private void openPathIfFile(String path) {
         Io.read(() -> api.list(path, prefs.sort(), prefs.hidden()), listing -> {
-            // `list` on a file returns an error, so reaching the success branch means it is a
-            // folder.
-            //
-            // Opened from outside at a deep folder, back should walk up rather than quit: the
-            // parent chain is known from the listing, so the trail starts there. Without this
-            // the first back press left the app, which is not what "back" means in a file
-            // manager.
-            List<String> chain = new ArrayList<>();
-            String parent = listing.parent;
-            while (parent != null && chain.size() < Trail.LIMIT && !parent.equals(listing.path)) {
-                chain.add(0, parent);
-                // One more parent is only knowable by asking; two levels of context is enough
-                // for a deep link, and the first listing already gave us the immediate one.
-                break;
-            }
-            for (String step : chain) {
-                trail.push(step);
+            if (listing.parent != null && !listing.parent.equals(listing.path)) {
+                trail.push(listing.parent);
             }
             trail.push(listing.path);
             load(listing.path);
@@ -439,6 +474,115 @@ public final class MainActivity extends Activity {
         startActivity(intent);
     }
 
+    /**
+     * An archive: say what can be done with it rather than only describing the bytes.
+     *
+     * <p>"Open with another app" is the important one. An APK has no preview and no extract
+     * step; the only useful action is handing the file to the package installer, and that is
+     * what the user expects a tap to do. Android refuses a file:// URI, so it is shared through
+     * a content provider from this app's cache.
+     */
+    private void showArchive(Api.Entry entry) {
+        String detail = entry.path
+                + "\n\n" + Fmt.size(entry.size)
+                + "  ·  " + entry.mtimeText
+                + (entry.mime.isEmpty() ? "" : "\n" + entry.mime);
+        AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle(entry.name)
+                .setMessage(detail)
+                .setPositiveButton("여기에 풀기", (d, w) -> extractHere(entry))
+                .setNegativeButton("닫기", null)
+                .setNeutralButton("앱으로 열기", (d, w) -> openExternally(entry));
+        b.show();
+    }
+
+    /**
+     * Write the file into this app's cache and hand that to the system.
+     *
+     * <p>The daemon's files live in Termux's home, which this app cannot read as a path. A
+     * content:// URI backed by a copy in getCacheDir() is the supported way to pass a file to
+     * another app, and for an APK it is the only way: the installer rejects file:// from
+     * targetSdk 24 upward.
+     */
+    private void openExternally(Api.Entry entry) {
+        if (entry.size > 256L * 1024 * 1024) {
+            toast("파일이 너무 큽니다 (256 MB 초과)");
+            return;
+        }
+        spinner.setVisibility(View.VISIBLE);
+        Io.read(() -> api.read(entry.path, 256L * 1024 * 1024), bytes -> {
+            spinner.setVisibility(View.GONE);
+            try {
+                java.io.File cache = new java.io.File(getCacheDir(), "share");
+                if (!cache.exists() && !cache.mkdirs()) {
+                    toast("임시 폴더를 만들 수 없습니다");
+                    return;
+                }
+                java.io.File out = new java.io.File(cache, Fmt.baseName(entry.path));
+                try (java.io.FileOutputStream stream = new java.io.FileOutputStream(out)) {
+                    stream.write(bytes);
+                }
+                android.net.Uri uri = ShareProvider.uriFor(out);
+                Intent intent = new Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, entry.mime == null || entry.mime.isEmpty()
+                                ? "*/*" : entry.mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(intent, entry.name));
+            } catch (android.content.ActivityNotFoundException e) {
+                toast("이 형식을 열 앱이 없습니다");
+            } catch (Exception e) {
+                toast("열 수 없습니다: " + e.getMessage());
+            }
+        }, error -> {
+            spinner.setVisibility(View.GONE);
+            toast("파일을 읽을 수 없습니다: " + error.getMessage());
+        });
+    }
+
+    /** Ask the daemon to unpack beside the archive, then show the new folder. */
+    private void extractHere(Api.Entry entry) {
+        spinner.setVisibility(View.VISIBLE);
+        Io.write(() -> api.extract(entry.path), job -> {
+            spinner.setVisibility(View.GONE);
+            toast("압축을 푸는 중입니다");
+            pollExtract(job.optLong("job"), job.optString("dest"), 0);
+        }, error -> {
+            spinner.setVisibility(View.GONE);
+            showError("압축을 풀 수 없습니다", error);
+        });
+    }
+
+    /** Follow an extraction job until it finishes, then reload the folder. */
+    private void pollExtract(long jobId, String dest, int attempt) {
+        if (attempt > 600) {
+            return;
+        }
+        Io.read(() -> api.extractStatus(jobId), status -> {
+            if (status.optBoolean("running")) {
+                Io.ui(() -> {
+                    try {
+                        Thread.sleep(400);
+                    } catch (InterruptedException ignored) {
+                        return;
+                    }
+                    pollExtract(jobId, dest, attempt + 1);
+                });
+                return;
+            }
+            String error = status.isNull("error") ? null : status.optString("error");
+            if (error != null && !error.isEmpty()) {
+                showError("압축을 풀 수 없습니다", new Exception(error));
+                return;
+            }
+            toast("압축을 풀었습니다");
+            if (dest != null && !dest.isEmpty()) {
+                enter(dest);
+            } else {
+                load(currentPath, true);
+            }
+        }, ignored -> load(currentPath, true));
+    }
+
     private void showInfo(Api.Entry entry) {
         String message = entry.path
                 + "\n\n" + Fmt.size(entry.size)
@@ -448,7 +592,7 @@ public final class MainActivity extends Activity {
                 .setTitle(entry.name)
                 .setMessage(message)
                 .setPositiveButton("닫기", null)
-                .setNeutralButton("복사 경로", (d, w) -> {
+                .setNeutralButton("경로 복사", (d, w) -> {
                     android.content.ClipboardManager cm =
                             (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("path", entry.path));
@@ -464,26 +608,27 @@ public final class MainActivity extends Activity {
             showSetup(bridge.read().detail);
             return;
         }
-        PopupMenu menu = new PopupMenu(this, anchor);
-        Menu m = menu.getMenu();
+        boolean gridMode = grid.getVisibility() == View.VISIBLE;
+        int selected = gridMode ? gridAdapter.selectedCount() : adapter.selectedCount();
 
-        if (adapter.isSelecting()) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        android.view.Menu m = menu.getMenu();
+
+        if (selected > 0) {
             m.add(0, 1, 0, "이동…");
             m.add(0, 2, 1, "이름 변경…");
-            m.add(0, 3, 2, "삭제");
-            if (adapter.selectedCount() == 1) {
-                m.add(0, 5, 3, "편집");
+            if (selected == 1) {
+                m.add(0, 5, 2, "편집");
             }
+            m.add(0, 3, 3, "삭제");
             m.add(0, 4, 4, "선택 해제");
         } else {
             m.add(0, 10, 0, "새 폴더");
             m.add(0, 11, 1, "새 파일");
             m.add(0, 12, 2, "정렬: " + sortLabel(prefs.sort()));
             m.add(0, 13, 3, prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기");
-            m.add(0, 17, 3, prefs.grid() ? "목록으로 보기" : "격자로 보기");
             m.add(0, 14, 4, "새로고침");
-            m.add(0, 15, 5, "루트로 이동");
-            m.add(0, 16, 6, "연결 상태");
+            m.add(0, 16, 5, "연결 상태");
         }
 
         menu.setOnMenuItemClickListener(item -> {
@@ -491,20 +636,29 @@ public final class MainActivity extends Activity {
                 case 1: promptMove(); return true;
                 case 2: promptRename(); return true;
                 case 3: confirmDelete(); return true;
+                case 4: clearSelection(); return true;
                 case 5: promptEditSelected(); return true;
-                case 4: adapter.clearSelection(); refreshSelectionUi(); return true;
                 case 10: promptNewFolder(); return true;
                 case 11: promptNewFile(); return true;
                 case 12: cycleSort(); return true;
                 case 13: prefs.hidden(!prefs.hidden()); load(currentPath); return true;
-                case 17: toggleLayout(); return true;
                 case 14: load(currentPath, true); return true;
-                case 15: showRoots(); return true;
                 case 16: showConnection(); return true;
                 default: return false;
             }
         });
         menu.show();
+    }
+
+    private void clearSelection() {
+        adapter.clearSelection();
+        gridAdapter.clearSelection();
+        refreshSelectionUi();
+    }
+
+    private List<String> selectedPaths() {
+        return grid.getVisibility() == View.VISIBLE
+                ? gridAdapter.selectedPaths() : adapter.selectedPaths();
     }
 
     private static String sortLabel(String sort) {
@@ -529,25 +683,6 @@ public final class MainActivity extends Activity {
         toast("정렬: " + sortLabel(next));
     }
 
-    private void showRoots() {
-        Io.read(api::roots, roots -> {
-            String[] labels = new String[roots.size()];
-            for (int i = 0; i < roots.size(); i++) {
-                labels[i] = roots.get(i).label + "\n" + roots.get(i).path;
-            }
-            new AlertDialog.Builder(this, R.style.DialogTheme)
-                    .setTitle("루트")
-                    .setItems(labels, (d, which) -> {
-                        String path = roots.get(which).path;
-                        trail.clear();
-                        trail.push(path);
-                        load(path);
-                    })
-                    .setNegativeButton("취소", null)
-                    .show();
-        }, error -> showError("루트를 읽을 수 없습니다", error));
-    }
-
     private void showConnection() {
         Io.read(api::health, health -> {
             String message = "pid " + health.optInt("pid")
@@ -568,19 +703,12 @@ public final class MainActivity extends Activity {
                         }
                     })
                     .show();
-        }, error -> {
-            new AlertDialog.Builder(this, R.style.DialogTheme)
-                    .setTitle("연결 실패")
-                    .setMessage(String.valueOf(error.getMessage())
-                            + "\n\nTermux 에서 `sickdird status` 를 확인해 주세요.")
-                    .setPositiveButton("닫기", null)
-                    .setNeutralButton("토큰 다시 읽기", (d, w) -> {
-                        prefs.token("");
-                        ensureToken();
-                        load(currentPath);
-                    })
-                    .show();
-        });
+        }, error -> new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("연결 실패")
+                .setMessage(String.valueOf(error.getMessage())
+                        + "\n\nTermux 에서 `sickdird status` 를 확인해 주세요.")
+                .setPositiveButton("닫기", null)
+                .show());
     }
 
     // ------------------------------------------------------------------ mutations
@@ -606,7 +734,7 @@ public final class MainActivity extends Activity {
     }
 
     private void promptRename() {
-        List<String> paths = adapter.selectedPaths();
+        List<String> paths = selectedPaths();
         if (paths.isEmpty()) {
             return;
         }
@@ -619,20 +747,17 @@ public final class MainActivity extends Activity {
             api.rename(path, name);
             return name;
         }, renamed -> {
-            adapter.clearSelection();
-            refreshSelectionUi();
+            clearSelection();
             load(currentPath, true);
         }, error -> showError("이름을 바꿀 수 없습니다", error)));
     }
 
     private void confirmDelete() {
-        List<String> paths = adapter.selectedPaths();
+        List<String> paths = selectedPaths();
         if (paths.isEmpty()) {
             return;
         }
-        String what = paths.size() == 1
-                ? Fmt.baseName(paths.get(0))
-                : paths.size() + "개 항목";
+        String what = paths.size() == 1 ? Fmt.baseName(paths.get(0)) : paths.size() + "개 항목";
         new AlertDialog.Builder(this, R.style.DialogTheme)
                 .setTitle("삭제")
                 .setMessage(what + "을(를) 지울까요?\n\n되돌릴 수 없습니다.")
@@ -642,8 +767,7 @@ public final class MainActivity extends Activity {
                         api.delete(targets);
                         return targets.size();
                     }, count -> {
-                        adapter.clearSelection();
-                        refreshSelectionUi();
+                        clearSelection();
                         load(currentPath, true);
                         toast(count + "개를 지웠습니다");
                     }, error -> showError("삭제할 수 없습니다", error));
@@ -652,8 +776,31 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void promptMove() {
+        List<String> paths = selectedPaths();
+        if (paths.isEmpty()) {
+            return;
+        }
+        FolderPicker.pick(this, api, currentPath, destination -> {
+            if (destination == null) {
+                return;
+            }
+            List<String> targets = new ArrayList<>(paths);
+            Io.write(() -> {
+                for (String path : targets) {
+                    api.copyOrMove(path, destination, true);
+                }
+                return targets.size();
+            }, count -> {
+                clearSelection();
+                load(currentPath, true);
+                toast(count + "개를 옮겼습니다");
+            }, error -> showError("옮길 수 없습니다", error));
+        });
+    }
+
     private void promptEditSelected() {
-        List<String> paths = adapter.selectedPaths();
+        List<String> paths = selectedPaths();
         if (paths.size() != 1) {
             return;
         }
@@ -666,32 +813,6 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void promptMove() {
-        List<String> paths = adapter.selectedPaths();
-        if (paths.isEmpty()) {
-            return;
-        }
-        // Moving is "pick a destination folder", so the dialog browses instead of asking for
-        // a typed path: nobody wants to type a Termux path on a phone keyboard.
-        FolderPicker.pick(this, api, currentPath, destination -> {
-            if (destination == null) {
-                return;
-            }
-            List<String> targets = new ArrayList<>(paths);
-            Io.write(() -> {
-                for (String path : targets) {
-                    api.copyOrMove(path, destination, true);
-                }
-                return targets.size();
-            }, count -> {
-                adapter.clearSelection();
-                refreshSelectionUi();
-                load(currentPath, true);
-                toast(count + "개를 옮겼습니다");
-            }, error -> showError("옮길 수 없습니다", error));
-        });
-    }
-
     // ------------------------------------------------------------------ search
 
     private void promptSearch() {
@@ -699,11 +820,11 @@ public final class MainActivity extends Activity {
         input.setHint("이름의 일부");
         input.setSingleLine(true);
         input.setTextColor(getColor(R.color.fg));
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        input.setPadding(pad, pad / 2, pad, pad / 2);
+        input.setHintTextColor(getColor(R.color.fg_faint));
+        input.setPadding(dp(20), dp(10), dp(20), dp(10));
 
-        new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle("검색: " + Fmt.shortPath(currentPath, 40))
+        AlertDialog searchDialog = new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("검색: " + Fmt.baseName(currentPath))
                 .setView(input)
                 .setPositiveButton("검색", (d, w) -> {
                     String query = input.getText().toString().trim();
@@ -712,30 +833,34 @@ public final class MainActivity extends Activity {
                     }
                 })
                 .setNegativeButton("취소", null)
-                .show();
+                .create();
+        fitForKeyboard(searchDialog);
+        searchDialog.show();
     }
 
     private void runSearch(String query) {
         spinner.setVisibility(View.VISIBLE);
-        list.setVisibility(View.GONE);
         empty.setVisibility(View.GONE);
         final String root = currentPath;
         Io.read(() -> api.search(root, query, 400), results -> {
             spinner.setVisibility(View.GONE);
-            list.setVisibility(View.VISIBLE);
             searching = true;
             adapter.clearSelection();
+            gridAdapter.clearSelection();
             adapter.setItems(results);
+            gridAdapter.setItems(results);
+            applyLayout();
             title.setText("\"" + query + "\"");
-            subtitle.setText(results.size() + "개 결과 · " + Fmt.shortPath(root, 40));
+            buildCrumbs(root);
             updateEmpty(results.isEmpty());
             if (results.isEmpty()) {
-                emptyTitle.setText("결과가 없습니다");
+                emptyTitle.setText("결과 없음");
                 emptyHint.setText("\"" + query + "\" 와(과) 이름이 맞는 항목이 없습니다");
             }
+            statusLeft.setText(results.size() + "개 결과");
+            statusRight.setText("");
         }, error -> {
             spinner.setVisibility(View.GONE);
-            list.setVisibility(View.VISIBLE);
             load(currentPath);
             showError("검색할 수 없습니다", error);
         });
@@ -743,18 +868,18 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ helpers
 
-    private void promptName(String title, String initial, NameSink sink) {
+    private void promptName(String heading, String initial, NameSink sink) {
         EditText input = new EditText(this);
         input.setText(initial);
         input.setSingleLine(true);
         input.setSelectAllOnFocus(true);
         input.setTextColor(getColor(R.color.fg));
+        input.setHintTextColor(getColor(R.color.fg_faint));
         input.setInputType(InputType.TYPE_CLASS_TEXT);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        input.setPadding(pad, pad / 2, pad, pad / 2);
+        input.setPadding(dp(20), dp(10), dp(20), dp(10));
 
         AlertDialog dialog = new AlertDialog.Builder(this, R.style.DialogTheme)
-                .setTitle(title)
+                .setTitle(heading)
                 .setView(input)
                 .setPositiveButton("확인", null)
                 .setNegativeButton("취소", null)
@@ -773,8 +898,25 @@ public final class MainActivity extends Activity {
                     dialog.dismiss();
                     sink.accept(name);
                 }));
+        fitForKeyboard(dialog);
         dialog.show();
         input.requestFocus();
+    }
+
+    /**
+     * Let a dialog that contains a text field see the keyboard.
+     *
+     * <p>A dialog is its own window, so the activity's inset listener does not reach it. The
+     * window flag is what makes the system resize it; the content padding then keeps the field
+     * above the keyboard instead of under it.
+     */
+    private void fitForKeyboard(AlertDialog dialog) {
+        android.view.Window window = dialog.getWindow();
+        if (window == null) {
+            return;
+        }
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        window.setDimAmount(0.5f);
     }
 
     private interface NameSink {
@@ -794,6 +936,10 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density);
+    }
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -804,18 +950,20 @@ public final class MainActivity extends Activity {
     /**
      * One handler for both back paths (the API 33+ callback and the older key press).
      *
-     * <p>Order: undo a selection, leave a search, walk the folder trail, then leave the app.
-     * Selection and search come first because both are things the user just did, and stepping
-     * out of the folder to cancel them would lose their place.
+     * <p>Order: close the drawer, undo a selection, leave a search, walk the folder trail, then
+     * leave the app. The drawer is first because an open drawer is the topmost thing on screen.
      */
     private void handleBack() {
-        // The decision itself lives in BackSteps so the ordering can be tested without a
-        // device; this method only carries it out.
-        BackSteps.Step step = BackSteps.decide(adapter.isSelecting(), searching, trail);
+        if (drawerOpen) {
+            closeDrawer();
+            return;
+        }
+        boolean gridMode = grid.getVisibility() == View.VISIBLE;
+        boolean selecting = gridMode ? gridAdapter.isSelecting() : adapter.isSelecting();
+        BackSteps.Step step = BackSteps.decide(selecting, searching, trail);
         switch (step.action) {
             case CLEAR_SELECTION:
-                adapter.clearSelection();
-                refreshSelectionUi();
+                clearSelection();
                 break;
             case LEAVE_SEARCH:
                 searching = false;
@@ -829,11 +977,25 @@ public final class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT < 33) {
                     super.onBackPressed();
                 } else {
-                    // On 33+ the system callback is what finishes the task; calling
-                    // onBackPressed() there would be ignored.
                     finish();
                 }
                 break;
+        }
+    }
+
+    /**
+     * A second launch lands here, not in onCreate: the activity is singleTask so tapping the
+     * icon again, or opening a path from another app, reuses this instance. Without this the
+     * intent was dropped and the app stayed on whatever folder it had.
+     */
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String requested = intent == null ? null : intent.getStringExtra(EXTRA_START_PATH);
+        if (requested != null && !requested.isEmpty()) {
+            closeDrawer();
+            openPathIfFile(requested);
         }
     }
 
@@ -841,21 +1003,100 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (api == null) {
-            // Returning from the all-files settings screen is the common path here.
             if (ensureToken()) {
-                list.setVisibility(View.VISIBLE);
                 empty.setVisibility(View.GONE);
                 load(currentPath);
             }
             return;
         }
-        // The token can be rotated while the app is backgrounded; picking it up here means the
-        // user never has to relaunch after `sickdird reset-token`.
         TokenBridge.Result result = bridge.read();
         if (result.found && bridge.changedSinceLastSeen(result.token)) {
             prefs.token(result.token);
             api = new Api(prefs.port(), result.token);
+            thumbs = new Thumbs(prefs.port(), result.token);
             load(currentPath, true);
         }
+    }
+
+    // ------------------------------------------------------------------ token
+
+    private boolean ensureToken() {
+        TokenBridge.Result result = bridge.read();
+        if (result.found) {
+            if (bridge.changedSinceLastSeen(result.token) || !result.token.equals(prefs.token())) {
+                prefs.token(result.token);
+                api = new Api(prefs.port(), result.token);
+                return true;
+            }
+            api = new Api(prefs.port(), prefs.token());
+            return true;
+        }
+        if (prefs.hasToken()) {
+            api = new Api(prefs.port(), prefs.token());
+            Io.read(() -> Boot.requestStart(prefs.port(), prefs.token()), up -> {
+                if (up) {
+                    load(currentPath);
+                } else {
+                    showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ").\n"
+                            + "Termux 에서 실행해 주세요:\n  " + Boot.manualCommand());
+                }
+            }, error -> showSetup("데몬이 응답하지 않습니다 (포트 " + prefs.port() + ")"));
+            return true;
+        }
+        api = null;
+        showSetup(result.detail);
+        return false;
+    }
+
+    private void showSetup(String detail) {
+        spinner.setVisibility(View.GONE);
+        empty.setVisibility(View.VISIBLE);
+        emptyTitle.setText("데몬에 연결되지 않았습니다");
+        emptyHint.setText(detail
+                + "\n\nTermux 에서 아래를 실행한 뒤 다시 열어 주세요:\n"
+                + "sickdird token > /sdcard/Download/sickdir-token");
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.DialogTheme);
+        b.setTitle("연결 설정");
+        b.setMessage(detail);
+        b.setPositiveButton("저장소 권한", (d, w) -> {
+            try {
+                startActivity(TokenBridge.allFilesIntent());
+            } catch (Exception e) {
+                toast(e.getMessage());
+            }
+        });
+        b.setNeutralButton("다시 읽기", (d, w) -> {
+            if (ensureToken()) {
+                empty.setVisibility(View.GONE);
+                load(currentPath);
+            } else {
+                showSetup(bridge.read().detail);
+            }
+        });
+        b.setNegativeButton("토큰 직접 입력", (d, w) -> promptManualToken());
+        b.show();
+    }
+
+    private void promptManualToken() {
+        EditText input = new EditText(this);
+        input.setHint("64자 토큰");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setTextColor(getColor(R.color.fg));
+        input.setHintTextColor(getColor(R.color.fg_faint));
+        input.setPadding(dp(20), dp(10), dp(20), dp(10));
+
+        new AlertDialog.Builder(this, R.style.DialogTheme)
+                .setTitle("토큰 입력")
+                .setView(input)
+                .setPositiveButton("연결", (d, w) -> {
+                    prefs.token(input.getText().toString().trim());
+                    api = new Api(prefs.port(), prefs.token());
+                    thumbs = new Thumbs(prefs.port(), prefs.token());
+                    empty.setVisibility(View.GONE);
+                    load(currentPath);
+                })
+                .setNegativeButton("취소", null)
+                .show();
     }
 }

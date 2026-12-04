@@ -6,6 +6,7 @@
 
 mod api;
 mod config;
+mod extract;
 mod http;
 mod thumb;
 
