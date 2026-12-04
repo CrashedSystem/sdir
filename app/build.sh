@@ -157,8 +157,11 @@ KS_PASS="${KS_PASS:-sdir-local}"
 if [ -z "${KS_ALIAS:-}" ] && [ -f "$KS" ]; then
   # "sickdir, Dec 4, 2026, PrivateKeyEntry," -> "sickdir": the line carries the creation date,
   # so the alias is only the text before the first comma.
+  # `|| true`: keytool exits 1 for a keystore it cannot read, and pipefail turned that into a
+  # build failure with no message. A keystore that cannot be listed simply has no alias to
+  # inherit, which is the "generate a new one" case CI is in.
   KS_ALIAS=$("$KEYTOOL" -list -keystore "$KS" -storepass "$KS_PASS" 2>/dev/null \
-    | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -1)
+    | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -1 || true)
 fi
 KS_ALIAS="${KS_ALIAS:-sdir}"
 if [ ! -f "$KS" ]; then
