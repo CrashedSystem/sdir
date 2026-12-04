@@ -137,17 +137,22 @@ resp=$(curl -s "$BASE/api/list?path=~&token=$TOKEN" | jq -r '.path')
 check "쿼리 토큰도 받는다" "$HOME" "$resp"
 
 # The Termux data directory is readable so the breadcrumb can walk up to it, and read-only
-# so a stray tap cannot remove the package's files.
-resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=/data/data/com.termux")
-check "com.termux 는 읽을 수 있다" "200" "$resp"
+# so a stray tap cannot remove the package's files. Only on a device: a CI runner has neither
+# that path nor /storage, so these are skipped rather than failed there.
+if [ -d /data/data/com.termux ]; then
+  resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=/data/data/com.termux")
+  check "com.termux 는 읽을 수 있다" "200" "$resp"
 
-resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
-  -d '{"path":"/data/data/com.termux","name":"should-not-exist"}' | jq -r .error)
-check "com.termux 에는 만들 수 없다" "forbidden" "$resp"
+  resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
+    -d '{"path":"/data/data/com.termux","name":"should-not-exist"}' | jq -r .error)
+  check "com.termux 에는 만들 수 없다" "forbidden" "$resp"
 
-resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/delete" \
-  -d '{"path":"/data/data/com.termux/files/usr"}' | jq -r '.failed[0].error')
-check "com.termux 는 지울 수 없다" "읽기 전용입니다" "$resp"
+  resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/delete" \
+    -d '{"path":"/data/data/com.termux/files/usr"}' | jq -r '.failed[0].error')
+  check "com.termux 는 지울 수 없다" "읽기 전용입니다" "$resp"
+else
+  echo "  SKIP  com.termux (이 기기에 없음)"
+fi
 
 # Pins: the sidebar's second section. A pin is a path plus an icon, stored in the daemon so it
 # survives a reinstall and so another client could read it.
@@ -185,11 +190,17 @@ curl -s -X DELETE "${auth[@]}" "$BASE/api/pins?id=$PIN_ID" >/dev/null
 resp=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '[.pins[]|select(.path==$p)]|length')
 check "핀을 해제하면 사라진다" "0" "$resp"
 
-resp=$(curl -s "${auth[@]}" "$BASE/api/places" | jq -r '.places | length')
-check "사이드바 고정 장소는 둘" "2" "$resp"
-
 resp=$(curl -s "${auth[@]}" "$BASE/api/places" | jq -r '.places[0].name')
 check "첫 장소는 Termux 홈" "home" "$resp"
+
+# Two places on a phone, one on a runner without /storage. The invariant that holds
+# everywhere is that home comes first and no guessed locations come after.
+if [ -d /storage/emulated/0 ]; then
+  resp=$(curl -s "${auth[@]}" "$BASE/api/places" | jq -r '.places | length')
+  check "사이드바 고정 장소는 둘" "2" "$resp"
+else
+  echo "  SKIP  내부 저장소 (CI 러너에 없음)"
+fi
 
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/nothing-here")
 check "없는 경로는 404" "404" "$resp"
