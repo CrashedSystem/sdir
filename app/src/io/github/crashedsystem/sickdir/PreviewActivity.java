@@ -158,6 +158,15 @@ public final class PreviewActivity extends Activity {
             view.setBackgroundColor(0xFF000000);
             root.addView(view, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            TextView edit = new TextView(this);
+            edit.setText("편집");
+            edit.setTextColor(getColor(R.color.accent));
+            edit.setTextSize(14);
+            edit.setPadding(dp(16), dp(10), dp(16), dp(10));
+            edit.setOnClickListener(v -> openEditor());
+            root.addView(edit, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
             TextView meta = new TextView(this);
             meta.setText(Fmt.size(bytes.length) + " · " + bounds.outWidth + "×" + bounds.outHeight);
             meta.setTextColor(getColor(R.color.fg_faint));
@@ -183,6 +192,15 @@ public final class PreviewActivity extends Activity {
             view.setTextIsSelectable(true);
             view.setHorizontallyScrolling(true);
             view.setPadding(dp(16), dp(12), dp(16), dp(28));
+
+            TextView edit = new TextView(this);
+            edit.setText("편집");
+            edit.setTextColor(getColor(R.color.accent));
+            edit.setTextSize(14);
+            edit.setPadding(dp(16), dp(10), dp(16), dp(10));
+            edit.setOnClickListener(v -> openEditor());
+            root.addView(edit, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             ScrollView scroll = new ScrollView(this);
             android.widget.HorizontalScrollView horizontal = new android.widget.HorizontalScrollView(this);
@@ -215,6 +233,17 @@ public final class PreviewActivity extends Activity {
         pathView.setGravity(Gravity.CENTER);
         pathView.setPadding(dp(24), 0, dp(24), dp(24));
         root.addView(pathView);
+    }
+
+    private void openEditor() {
+        Intent intent = new Intent(this, EditorActivity.class);
+        intent.putExtra(EditorActivity.EXTRA_PATH, path);
+        intent.putExtra(EditorActivity.EXTRA_NAME, name);
+        intent.putExtra(EditorActivity.EXTRA_PORT, api.port());
+        intent.putExtra(EditorActivity.EXTRA_TOKEN, getIntent().getStringExtra(EXTRA_TOKEN));
+        startActivity(intent);
+        // Coming back from a save should show the saved text, not the text as it was.
+        finish();
     }
 
     private int dp(int value) {

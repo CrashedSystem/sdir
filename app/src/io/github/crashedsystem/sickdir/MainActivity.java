@@ -107,6 +107,12 @@ public final class MainActivity extends Activity {
             return;
         }
         thumbs = new Thumbs(prefs.port(), prefs.token());
+        // A START_PATH that names a file opens it the way a tap would, so the editor and the
+        // preview are reachable from outside the app (a script, another app, a check).
+        if (requested != null && !requested.isEmpty()) {
+            openPathIfFile(requested);
+            return;
+        }
         load(currentPath);
     }
 
@@ -356,6 +362,10 @@ public final class MainActivity extends Activity {
             showInfo(entry);
             return;
         }
+        if ("text".equals(entry.preview) || "code".equals(entry.preview)) {
+            openEditor(entry);
+            return;
+        }
         Intent intent = new Intent(this, PreviewActivity.class);
         intent.putExtra(PreviewActivity.EXTRA_PATH, entry.path);
         intent.putExtra(PreviewActivity.EXTRA_NAME, entry.name);
@@ -363,6 +373,32 @@ public final class MainActivity extends Activity {
         intent.putExtra(PreviewActivity.EXTRA_SIZE, entry.size);
         intent.putExtra(PreviewActivity.EXTRA_PORT, prefs.port());
         intent.putExtra(PreviewActivity.EXTRA_TOKEN, prefs.token());
+        startActivity(intent);
+    }
+
+    /** Open `path` directly when it is a file; otherwise fall through to listing it. */
+    private void openPathIfFile(String path) {
+        Io.read(() -> api.list(path, prefs.sort(), prefs.hidden()), listing -> {
+            // `list` on a file returns an error, so reaching the success branch means it is a
+            // folder. Anything else goes to stat.
+            currentPath = listing.path;
+            load(listing.path);
+        }, error -> Io.read(() -> api.stat(path), entry -> {
+            if (entry == null) {
+                load(currentPath);
+                return;
+            }
+            openFile(entry);
+            finish();
+        }, ignored -> load(currentPath)));
+    }
+
+    private void openEditor(Api.Entry entry) {
+        Intent intent = new Intent(this, EditorActivity.class);
+        intent.putExtra(EditorActivity.EXTRA_PATH, entry.path);
+        intent.putExtra(EditorActivity.EXTRA_NAME, entry.name);
+        intent.putExtra(EditorActivity.EXTRA_PORT, prefs.port());
+        intent.putExtra(EditorActivity.EXTRA_TOKEN, prefs.token());
         startActivity(intent);
     }
 
@@ -398,7 +434,10 @@ public final class MainActivity extends Activity {
             m.add(0, 1, 0, "이동…");
             m.add(0, 2, 1, "이름 변경…");
             m.add(0, 3, 2, "삭제");
-            m.add(0, 4, 3, "선택 해제");
+            if (adapter.selectedCount() == 1) {
+                m.add(0, 5, 3, "편집");
+            }
+            m.add(0, 4, 4, "선택 해제");
         } else {
             m.add(0, 10, 0, "새 폴더");
             m.add(0, 11, 1, "새 파일");
@@ -415,6 +454,7 @@ public final class MainActivity extends Activity {
                 case 1: promptMove(); return true;
                 case 2: promptRename(); return true;
                 case 3: confirmDelete(); return true;
+                case 5: promptEditSelected(); return true;
                 case 4: adapter.clearSelection(); refreshSelectionUi(); return true;
                 case 10: promptNewFolder(); return true;
                 case 11: promptNewFile(); return true;
@@ -568,6 +608,20 @@ public final class MainActivity extends Activity {
                 })
                 .setNegativeButton("취소", null)
                 .show();
+    }
+
+    private void promptEditSelected() {
+        List<String> paths = adapter.selectedPaths();
+        if (paths.size() != 1) {
+            return;
+        }
+        String path = paths.get(0);
+        for (Api.Entry entry : adapter.items()) {
+            if (entry.path.equals(path)) {
+                openEditor(entry);
+                return;
+            }
+        }
     }
 
     private void promptMove() {

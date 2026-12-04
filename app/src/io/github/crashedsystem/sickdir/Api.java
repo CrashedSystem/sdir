@@ -135,6 +135,20 @@ final class Api {
         return out;
     }
 
+    /** One entry, or null when the path does not exist. */
+    Entry stat(String path) throws IOException {
+        try {
+            JSONObject o = get("/api/stat", "path", path);
+            JSONObject entry = o.optJSONObject("entry");
+            return entry == null ? null : Entry.from(entry);
+        } catch (ApiException e) {
+            if (e.status == 404) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
     JSONObject health() throws IOException {
         return get("/api/health");
     }
