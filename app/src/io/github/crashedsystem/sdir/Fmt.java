@@ -86,12 +86,8 @@ final class Fmt {
         return path.substring(0, keep) + "…" + path.substring(path.length() - keep);
     }
 
-    /** Last path segment, for a dialog title. */
+    /** Last path segment, for a dialog title. The implementation is shared with the JVM tests. */
     static String baseName(String path) {
-        if (path == null || path.isEmpty()) {
-            return "";
-        }
-        int cut = path.lastIndexOf('/');
-        return cut >= 0 && cut < path.length() - 1 ? path.substring(cut + 1) : path;
+        return FmtBase.baseName(path);
     }
 }

@@ -55,6 +55,14 @@
                 android:text="sdir" />
 
             <ImageButton
+                android:id="@+id/btnRefresh"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_refresh"
+                android:contentDescription="새로고침" />
+
+            <ImageButton
                 android:id="@+id/btnView"
                 android:layout_width="42dp"
                 android:layout_height="42dp"
@@ -78,6 +86,26 @@
                 android:src="@drawable/ic_more"
                 android:contentDescription="더 보기" />
         </LinearLayout>
+
+        <!-- Tab strip. Only shown when there is more than one tab, so a single-folder session
+             does not pay for a feature it is not using. -->
+        <HorizontalScrollView
+            android:id="@+id/tabStripScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none"
+            android:visibility="gone"
+            android:paddingStart="10dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="4dp">
+
+            <LinearLayout
+                android:id="@+id/tabStrip"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical" />
+        </HorizontalScrollView>
 
         <!-- Breadcrumb: every segment is a target, so jumping up three levels is one tap. -->
         <HorizontalScrollView

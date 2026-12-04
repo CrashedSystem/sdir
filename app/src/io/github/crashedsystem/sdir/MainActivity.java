@@ -73,6 +73,11 @@ public final class MainActivity extends Activity {
     private boolean writableHere = true;
     /** Files waiting for a folder to be pasted into. Lives as long as the screen does. */
     private final Clipboard clipboard = new Clipboard();
+    /** Open tabs, in strip order. Never empty: closing the last one opens the start folder. */
+    private final java.util.List<Tab> tabs = new java.util.ArrayList<>();
+    private Tab activeTab;
+    private LinearLayout tabStrip;
+    private View tabStripScroll;
     private View pasteBar;
     private TextView pasteHint;
 
@@ -100,6 +105,9 @@ public final class MainActivity extends Activity {
         scratch = findViewById(R.id.scratch);
         btnView = findViewById(R.id.btnView);
         drawerInfo = findViewById(R.id.drawerInfo);
+        tabStrip = findViewById(R.id.tabStrip);
+        tabStripScroll = findViewById(R.id.tabStripScroll);
+        findViewById(R.id.btnRefresh).setOnClickListener(v -> load(currentPath, true));
         pasteBar = findViewById(R.id.pasteBar);
         pasteHint = findViewById(R.id.pasteHint);
         findViewById(R.id.pasteGo).setOnClickListener(v -> paste());
@@ -140,6 +148,8 @@ public final class MainActivity extends Activity {
         btnView.setOnClickListener(v -> toggleLayout());
 
         currentPath = initialPath();
+        activeTab = new Tab(currentPath, prefs.viewMode().name());
+        tabs.add(activeTab);
         String requested = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_START_PATH);
         if (requested != null && !requested.isEmpty()) {
             currentPath = requested;
@@ -936,7 +946,7 @@ public final class MainActivity extends Activity {
                 .item("sort", "정렬", sortLabel(prefs.sort()) + " 순", R.drawable.ic_sort)
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
                         null, R.drawable.ic_eye)
-                .item("refresh", "새로고침", null, R.drawable.ic_refresh)
+                .item("newTab", "새 탭", "지금 폴더로", R.drawable.ic_tab)
                 .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
                 .show(id -> {
                     switch (id) {
@@ -958,7 +968,7 @@ public final class MainActivity extends Activity {
                             break;
                         case "sort": cycleSort(); break;
                         case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
-                        case "refresh": load(currentPath, true); break;
+                        case "newTab": openTab(currentPath); break;
                         case "conn": showConnection(); break;
                         default: break;
                     }
@@ -971,8 +981,142 @@ public final class MainActivity extends Activity {
      * <p>Nothing is moved yet: the files go where they go at paste time, so backing out costs
      * nothing. That is the whole reason cut and copy share one path.
      */
+    // ------------------------------------------------------------------ tabs
+
+    /** Redraw the strip. Hidden entirely with one tab: no room is spent on a feature unused. */
+    private void renderTabs() {
+        tabStrip.removeAllViews();
+        tabStripScroll.setVisibility(tabs.size() > 1 ? View.VISIBLE : View.GONE);
+        if (tabs.size() <= 1) {
+            return;
+        }
+        for (Tab tab : tabs) {
+            tabStrip.addView(tabChip(tab));
+        }
+        tabStrip.addView(newTabChip());
+    }
+
+    private View tabChip(Tab tab) {
+        LinearLayout chip = new LinearLayout(this);
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        chip.setPadding(dp(13), dp(7), dp(6), dp(7));
+        chip.setBackgroundResource(tab == activeTab ? R.drawable.tab_active : R.drawable.tab_idle);
+
+        TextView label = new TextView(this);
+        label.setText(tab.label());
+        label.setTextSize(12);
+        label.setMaxLines(1);
+        label.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        label.setTextColor(getColor(tab == activeTab ? R.color.fg : R.color.fg_dim));
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        labelLp.setMarginEnd(dp(6));
+        chip.addView(label, labelLp);
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(15);
+        close.setTextColor(getColor(R.color.fg_faint));
+        close.setPadding(dp(6), 0, dp(6), 0);
+        close.setOnClickListener(v -> closeTab(tab));
+        chip.addView(close);
+
+        chip.setOnClickListener(v -> switchTo(tab));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                (int) (150 * getResources().getDisplayMetrics().density),
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginEnd(dp(6));
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
+    private View newTabChip() {
+        TextView add = new TextView(this);
+        add.setText("+");
+        add.setTextSize(18);
+        add.setTextColor(getColor(R.color.accent));
+        add.setPadding(dp(14), dp(2), dp(14), dp(2));
+        add.setOnClickListener(v -> openTab(initialPath()));
+        return add;
+    }
+
+    /** Save the active tab's state, then show another one. */
+    private void switchTo(Tab tab) {
+        if (tab == activeTab) {
+            return;
+        }
+        stashActiveTab();
+        activeTab = tab;
+        applyTab(tab);
+    }
+
+    private void openTab(String path) {
+        stashActiveTab();
+        Tab tab = new Tab(path, prefs.viewMode().name());
+        tabs.add(tab);
+        activeTab = tab;
+        applyTab(tab);
+    }
+
+    /**
+     * Close a tab. Closing the last one opens a fresh tab rather than leaving a blank screen -
+     * a file manager with no folder is not a state anybody asked for.
+     */
+    private void closeTab(Tab tab) {
+        int index = tabs.indexOf(tab);
+        if (index < 0) {
+            return;
+        }
+        tabs.remove(index);
+        if (tabs.isEmpty()) {
+            Tab fresh = new Tab(initialPath(), prefs.viewMode().name());
+            tabs.add(fresh);
+            activeTab = fresh;
+        } else if (tab == activeTab) {
+            activeTab = tabs.get(Math.min(index, tabs.size() - 1));
+        }
+        applyTab(activeTab);
+    }
+
+    /** Remember where the tab was scrolled and what was selected before leaving it. */
+    private void stashActiveTab() {
+        if (activeTab == null) {
+            return;
+        }
+        activeTab.path = currentPath;
+        activeTab.scrollY = tilesVisible()
+                ? grid.getFirstVisiblePosition()
+                : list.getFirstVisiblePosition();
+        activeTab.selected.clear();
+        activeTab.selected.addAll(selectedPaths());
+        activeTab.viewMode = prefs.viewMode().name();
+    }
+
+    /** Make a tab current: its folder, its selection, its scroll, its view mode. */
+    private void applyTab(Tab tab) {
+        prefs.viewMode(ViewMode.fromName(tab.viewMode));
+        load(tab.path);
+        renderTabs();
+    }
+
+    /** The active tab, created on demand so nothing below has to null-check. */
+    private Tab tab() {
+        if (activeTab == null) {
+            activeTab = new Tab(currentPath, prefs.viewMode().name());
+            tabs.add(activeTab);
+            renderTabs();
+        }
+        return activeTab;
+    }
+
     /** Select every row, so "delete these thirty files" is two taps rather than thirty. */
     private void selectAll() {
+        List<String> all = new ArrayList<>();
+        for (Api.Entry entry : adapter.items()) {
+            all.add(entry.path);
+        }
+        tab().selectAll(all);
         if (tilesVisible()) {
             for (Api.Entry entry : activeTiles().items()) {
                 if (!activeTiles().isSelected(entry)) {
@@ -1096,6 +1240,7 @@ public final class MainActivity extends Activity {
     }
 
     private void clearSelection() {
+        tab().clearSelection();
         adapter.clearSelection();
         tileAdapter.clearSelection();
         galleryAdapter.clearSelection();
