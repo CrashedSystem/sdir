@@ -1,7 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+    Refresh: a ring with a gap at the top and an arrowhead closing it. Drawn as outer ring
+    minus inner ring (even-odd) plus a triangle, because a single arc with a stroke is not
+    something VectorDrawable can express - there is no stroke on a path, only fill.
+
+    The previous version was one filled path whose arc used a large-arc flag that closed back
+    on itself, which is why it read as a blob with a notch rather than a circular arrow.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"
     android:tint="@color/fg_dim">
-    <path android:fillColor="#FF000000" android:pathData="M12,4 A8,8 0 0,1 19.9,10 L22,8 V15 H15 L17.3,12.7 A6,6 0 1,0 12,18 V21 A9,9 0 1,0 12,4 Z" />
+    <path android:fillColor="#FF000000" android:fillType="evenOdd"
+        android:pathData="M12,3.4 A8.6,8.6 0 1,1 6.2,6.2 L7.9,7.9 A6.2,6.2 0 1,0 12,5.8 Z" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M9.6,0.2 L15.4,5.95 L9.6,11.7 Z" />
 </vector>
