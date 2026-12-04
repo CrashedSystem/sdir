@@ -100,6 +100,9 @@ public final class PreviewActivity extends Activity {
         root.addView(spinner, spinnerLp);
 
         setContentView(root);
+        // Same reason as the editor: the system back gesture on 33+ does not reach
+        // onBackPressed(), and this activity does not override it at all.
+        Back.install(this, this::finish);
         load();
     }
 

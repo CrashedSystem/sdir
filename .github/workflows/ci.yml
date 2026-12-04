@@ -105,6 +105,9 @@ jobs:
       - name: Build APK
         run: bash ./app/build.sh
 
+      - name: Java unit tests (trail, back decisions)
+        run: bash ./tests/java.sh
+
       - name: Verify signature
         run: apksigner verify --print-certs app/build/sickdir.apk
 

@@ -140,6 +140,7 @@ public final class EditorActivity extends Activity {
 
         Insets.apply(root);
         setContentView(root);
+        installBack();
         load();
     }
 
@@ -221,6 +222,14 @@ public final class EditorActivity extends Activity {
     @Override
     public void onBackPressed() {
         tryFinish();
+    }
+
+    /**
+     * The real back entry point on Android 13+: with enableOnBackInvokedCallback, the system
+     * never calls onBackPressed(). Without this the editor discarded unsaved edits silently.
+     */
+    private void installBack() {
+        Back.install(this, this::tryFinish);
     }
 
     private int dp(int value) {

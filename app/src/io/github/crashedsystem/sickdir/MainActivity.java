@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Menu;
@@ -54,6 +55,8 @@ public final class MainActivity extends Activity {
 
     private String currentPath = "~";
     private String parentPath;
+    /** Where the user came from, so back retraces the visit rather than guessing a parent. */
+    private final Trail trail = new Trail();
     /** Set when the user is mid-search; back returns to the folder instead of the tree. */
     private boolean searching;
 
@@ -94,6 +97,10 @@ public final class MainActivity extends Activity {
 
         Insets.apply(findViewById(android.R.id.content));
 
+        // Without this, the back gesture on Android 13+ never reaches handleBack(): the
+        // predictive back system calls the registered callback, not onBackPressed().
+        Back.install(this, this::handleBack);
+
         findViewById(R.id.btnMenu).setOnClickListener(this::showMenu);
         findViewById(R.id.btnSearch).setOnClickListener(v -> promptSearch());
         findViewById(R.id.fab).setOnClickListener(v -> promptNewFolder());
@@ -113,6 +120,7 @@ public final class MainActivity extends Activity {
             openPathIfFile(requested);
             return;
         }
+        trail.push(currentPath);
         load(currentPath);
     }
 
@@ -220,6 +228,12 @@ public final class MainActivity extends Activity {
         load(path, false);
     }
 
+    /** Enter a folder the user chose, recording it in the trail. */
+    private void enter(String path) {
+        trail.push(path);
+        load(path);
+    }
+
     private void load(String path, boolean keepSelection) {
         if (api == null) {
             return;
@@ -235,6 +249,13 @@ public final class MainActivity extends Activity {
                     parentPath = listing.parent;
                     searching = false;
                     prefs.lastPath(listing.path);
+                    if (trail.current() == null) {
+                        trail.push(listing.path);
+                    } else if (!requested.equals(listing.path)) {
+                        // The daemon answered with a canonical path (`~` -> the absolute home),
+                        // so the entry the user pushed is not the one we now hold.
+                        trail.replaceTop(listing.path);
+                    }
                     if (!keepSelection) {
                         adapter.clearSelection();
                     }
@@ -308,7 +329,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (entry.isDir()) {
-            load(entry.path);
+            enter(entry.path);
             return;
         }
         openFile(entry);
@@ -322,7 +343,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (entry.isDir()) {
-            load(entry.path);
+            enter(entry.path);
             return;
         }
         openFile(entry);
@@ -380,8 +401,24 @@ public final class MainActivity extends Activity {
     private void openPathIfFile(String path) {
         Io.read(() -> api.list(path, prefs.sort(), prefs.hidden()), listing -> {
             // `list` on a file returns an error, so reaching the success branch means it is a
-            // folder. Anything else goes to stat.
-            currentPath = listing.path;
+            // folder.
+            //
+            // Opened from outside at a deep folder, back should walk up rather than quit: the
+            // parent chain is known from the listing, so the trail starts there. Without this
+            // the first back press left the app, which is not what "back" means in a file
+            // manager.
+            List<String> chain = new ArrayList<>();
+            String parent = listing.parent;
+            while (parent != null && chain.size() < Trail.LIMIT && !parent.equals(listing.path)) {
+                chain.add(0, parent);
+                // One more parent is only knowable by asking; two levels of context is enough
+                // for a deep link, and the first listing already gave us the immediate one.
+                break;
+            }
+            for (String step : chain) {
+                trail.push(step);
+            }
+            trail.push(listing.path);
             load(listing.path);
         }, error -> Io.read(() -> api.stat(path), entry -> {
             if (entry == null) {
@@ -500,7 +537,12 @@ public final class MainActivity extends Activity {
             }
             new AlertDialog.Builder(this, R.style.DialogTheme)
                     .setTitle("루트")
-                    .setItems(labels, (d, which) -> load(roots.get(which).path))
+                    .setItems(labels, (d, which) -> {
+                        String path = roots.get(which).path;
+                        trail.clear();
+                        trail.push(path);
+                        load(path);
+                    })
                     .setNegativeButton("취소", null)
                     .show();
         }, error -> showError("루트를 읽을 수 없습니다", error));
@@ -756,20 +798,43 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (adapter.isSelecting()) {
-            adapter.clearSelection();
-            refreshSelectionUi();
-            return;
+        handleBack();
+    }
+
+    /**
+     * One handler for both back paths (the API 33+ callback and the older key press).
+     *
+     * <p>Order: undo a selection, leave a search, walk the folder trail, then leave the app.
+     * Selection and search come first because both are things the user just did, and stepping
+     * out of the folder to cancel them would lose their place.
+     */
+    private void handleBack() {
+        // The decision itself lives in BackSteps so the ordering can be tested without a
+        // device; this method only carries it out.
+        BackSteps.Step step = BackSteps.decide(adapter.isSelecting(), searching, trail);
+        switch (step.action) {
+            case CLEAR_SELECTION:
+                adapter.clearSelection();
+                refreshSelectionUi();
+                break;
+            case LEAVE_SEARCH:
+                searching = false;
+                load(currentPath, true);
+                break;
+            case LOAD:
+                load(step.path);
+                break;
+            case EXIT:
+            default:
+                if (Build.VERSION.SDK_INT < 33) {
+                    super.onBackPressed();
+                } else {
+                    // On 33+ the system callback is what finishes the task; calling
+                    // onBackPressed() there would be ignored.
+                    finish();
+                }
+                break;
         }
-        if (searching) {
-            load(currentPath, true);
-            return;
-        }
-        if (parentPath != null && !parentPath.equals(currentPath)) {
-            load(parentPath);
-            return;
-        }
-        super.onBackPressed();
     }
 
     @Override
