@@ -48,7 +48,7 @@ jobs:
             ./target/release/sickdird status | grep -q '"reachable":true' && break
             sleep 0.5
           done
-          ./tests/api.sh
+          bash ./tests/api.sh
           ./target/release/sickdird stop
 
       - name: Daemon stops when the lock holder dies
@@ -97,7 +97,7 @@ jobs:
           echo "$BT" >> "$GITHUB_PATH"
 
       - name: Build APK
-        run: ./app/build.sh
+        run: bash ./app/build.sh
 
       - name: Verify signature
         run: apksigner verify --print-certs app/build/sickdir.apk

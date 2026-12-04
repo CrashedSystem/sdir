@@ -60,7 +60,7 @@ jobs:
           fi
 
       - name: Build APK
-        run: ./app/build.sh
+        run: bash ./app/build.sh
 
       - name: Set up Rust (aarch64-linux-android)
         uses: dtolnay/rust-toolchain@stable
