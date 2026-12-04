@@ -142,7 +142,10 @@ fi
 #
 # Never a release key: this app is not distributed through a store.
 KS="$APP/sdir.jks"
-KS_PASS="${KS_PASS:-sdir}"
+# keytool refuses a key password shorter than 6 characters, which "sdir" is. A local build
+# passes the release store password in; this default only exists so a checkout with no keystore
+# can still produce an installable APK (CI, a fresh clone).
+KS_PASS="${KS_PASS:-sdir-local}"
 # The alias is whatever the keystore holds, not the app name: this keystore predates a rename
 # and still says sickdir. Read it rather than guessing - a wrong alias fails with "does not
 # contain a key", which says nothing about the real cause.
