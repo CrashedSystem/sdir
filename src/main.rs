@@ -1,4 +1,4 @@
-//! sickdird - the Termux side of sickdir.
+//! sdird - the Termux side of sdir.
 //!
 //! Same shape as fterm's daemon: a process that owns what an Android app cannot reach, a
 //! token file, a flock that cannot go stale, and a tiny CLI for runit. The app never sees a
@@ -21,23 +21,23 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use config::Config;
 
 const USAGE: &str = "\
-sickdird - sickdir 앱을 위한 파일 데몬
+sdird - sdir 앱을 위한 파일 데몬
 
-  sickdird start            포그라운드 실행 (runit 이 쓰는 형태)
-  sickdird start --detach   백그라운드로 띄우고 즉시 반환
-  sickdird stop             pidfile + flock 확인 후 SIGTERM
-  sickdird restart          stop 뒤 start --detach
-  sickdird status           실행 여부와 포트, 루트 (JSON)
-  sickdird token            토큰 출력 (없으면 새로 만든다)
-  sickdird reset-token      토큰 교체 (앱에 다시 넣어야 한다)
-  sickdird roots            허용된 루트 목록
-  sickdird version          버전
+  sdird start            포그라운드 실행 (runit 이 쓰는 형태)
+  sdird start --detach   백그라운드로 띄우고 즉시 반환
+  sdird stop             pidfile + flock 확인 후 SIGTERM
+  sdird restart          stop 뒤 start --detach
+  sdird status           실행 여부와 포트, 루트 (JSON)
+  sdird token            토큰 출력 (없으면 새로 만든다)
+  sdird reset-token      토큰 교체 (앱에 다시 넣어야 한다)
+  sdird roots            허용된 루트 목록
+  sdird version          버전
 
 환경 변수
-  SICKDIR_PORT   기본 8792
-  SICKDIR_BIND   기본 127.0.0.1
-  SICKDIR_RUNDIR 기본 ~/.sickdir
-  SICKDIR_ROOTS  콜론으로 구분한 추가 루트 (홈과 /sdcard 는 항상 포함)
+  SDIR_PORT   기본 8792
+  SDIR_BIND   기본 127.0.0.1
+  SDIR_RUNDIR 기본 ~/.sdir
+  SDIR_ROOTS  콜론으로 구분한 추가 루트 (홈과 /sdcard 는 항상 포함)
 
 API 는 README.md 에 있다.
 ";
@@ -133,7 +133,7 @@ fn start(config: &Config) -> i32 {
         Err(e) => {
             eprintln!("서버를 띄울 수 없습니다: {e}");
             if e.kind() == io::ErrorKind::AddrInUse {
-                eprintln!("포트 {} 이(가) 이미 쓰이고 있습니다. SICKDIR_PORT 로 바꾸세요.", config.port);
+                eprintln!("포트 {} 이(가) 이미 쓰이고 있습니다. SDIR_PORT 로 바꾸세요.", config.port);
             }
             1
         }
@@ -171,9 +171,9 @@ fn detach_self(config: &Config) -> i32 {
 
     let child = std::process::Command::new(exe)
         .arg("start")
-        .env("SICKDIR_PORT", config.port.to_string())
-        .env("SICKDIR_BIND", &config.bind)
-        .env("SICKDIR_RUNDIR", &config.rundir)
+        .env("SDIR_PORT", config.port.to_string())
+        .env("SDIR_BIND", &config.bind)
+        .env("SDIR_RUNDIR", &config.rundir)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::from(log))
         .stderr(std::process::Stdio::from(log_err))
@@ -191,7 +191,7 @@ fn detach_self(config: &Config) -> i32 {
                 }
                 Ok(None) => {
                     println!(
-                        "sickdird 시작: pid {} {}:{}  루트 {}개",
+                        "sdird 시작: pid {} {}:{}  루트 {}개",
                         child.id(),
                         config.bind,
                         config.port,
@@ -245,21 +245,21 @@ fn stop(config: &Config) -> i32 {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let _ = fs::remove_file(config.pid_file());
-    println!("sickdird 정지 (pid {pid})");
+    println!("sdird 정지 (pid {pid})");
     0
 }
 
 /// Find the daemon by scanning /proc, for the case where the pidfile is gone but the process
 /// is not.
 ///
-/// Matching on "a process called sickdird" is not enough: two installs (a released binary on
-/// 8792, a working copy on 8891) are both sickdird, and stopping one must not stop the other.
+/// Matching on "a process called sdird" is not enough: two installs (a released binary on
+/// 8792, a working copy on 8891) are both sdird, and stopping one must not stop the other.
 /// The state directory is what tells them apart, so that is the key. `/proc/net/tcp` would be
 /// a more direct answer but Android denies it to app uids (EACCES), which is only discoverable
 /// by trying - so this does not depend on it.
 fn find_daemon_pid(config: &Config) -> Option<u32> {
     let want_rundir = config.rundir.to_string_lossy().into_owned();
-    let want_port = format!("SICKDIR_PORT={}", config.port);
+    let want_port = format!("SDIR_PORT={}", config.port);
     let mut candidates: Vec<u32> = Vec::new();
 
     for entry in fs::read_dir("/proc").ok()?.flatten() {
@@ -270,14 +270,14 @@ fn find_daemon_pid(config: &Config) -> Option<u32> {
         if pid == std::process::id() || !pid_is_ours(pid) {
             continue;
         }
-        // The daemon re-execs with SICKDIR_RUNDIR and SICKDIR_PORT in its environment, so a
+        // The daemon re-execs with SDIR_RUNDIR and SDIR_PORT in its environment, so a
         // process that names both is unambiguously ours. This is a stronger signal than the
-        // cmdline, which is just "sickdird start" for every instance.
+        // cmdline, which is just "sdird start" for every instance.
         if let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) {
             let mut rundir_match = false;
             let mut port_match = false;
             for var in environ.split(|b| *b == 0).filter_map(|s| std::str::from_utf8(s).ok()) {
-                if var == format!("SICKDIR_RUNDIR={want_rundir}") {
+                if var == format!("SDIR_RUNDIR={want_rundir}") {
                     rundir_match = true;
                 }
                 if var == want_port {
@@ -293,7 +293,7 @@ fn find_daemon_pid(config: &Config) -> Option<u32> {
         }
     }
 
-    // Only one candidate, and it is a sickdird: good enough when the environment cannot be
+    // Only one candidate, and it is a sdird: good enough when the environment cannot be
     // read (a process started before this fix, or an older binary).
     if candidates.len() == 1 {
         return candidates.pop();
@@ -421,7 +421,7 @@ fn pid_is_ours(pid: u32) -> bool {
     match fs::read(format!("/proc/{pid}/cmdline")) {
         Ok(raw) => {
             let text = String::from_utf8_lossy(&raw);
-            text.contains("sickdird")
+            text.contains("sdird")
         }
         Err(_) => false,
     }

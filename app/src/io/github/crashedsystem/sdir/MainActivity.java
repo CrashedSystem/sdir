@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -38,13 +38,14 @@ import java.util.List;
 public final class MainActivity extends Activity {
 
     /** Optional start path, so another app (or a test) can open a specific folder. */
-    static final String EXTRA_START_PATH = "io.github.crashedsystem.sickdir.START_PATH";
+    static final String EXTRA_START_PATH = "io.github.crashedsystem.sdir.START_PATH";
 
     private Prefs prefs;
     private TokenBridge bridge;
     private Api api;
     private EntryAdapter adapter;
-    private GridAdapter gridAdapter;
+    private TileAdapter tileAdapter;
+    private TileAdapter galleryAdapter;
     private Thumbs thumbs;
 
     private ListView list;
@@ -102,11 +103,11 @@ public final class MainActivity extends Activity {
             return true;
         });
 
-        gridAdapter = new GridAdapter();
-        grid.setAdapter(gridAdapter);
+        tileAdapter = new TileAdapter(false);
+        galleryAdapter = new TileAdapter(true);
         grid.setOnItemClickListener(this::onGridClick);
         grid.setOnItemLongClickListener((parent, view, position, id) -> {
-            gridAdapter.toggle(gridAdapter.get(position));
+            activeTiles().toggle(activeTiles().get(position));
             refreshSelectionUi();
             return true;
         });
@@ -222,13 +223,16 @@ public final class MainActivity extends Activity {
                     prefs.lastPath(listing.path);
                     if (!keepSelection) {
                         adapter.clearSelection();
-                        gridAdapter.clearSelection();
+                        tileAdapter.clearSelection();
+                        galleryAdapter.clearSelection();
                     }
                     adapter.setItems(listing.entries);
-                    gridAdapter.setThumbs(thumbs);
-                    gridAdapter.setItems(listing.entries);
+                    tileAdapter.setThumbs(thumbs);
+                    tileAdapter.setItems(listing.entries);
+                    galleryAdapter.setThumbs(thumbs);
+                    galleryAdapter.setItems(listing.entries);
                     title.setText(listing.name == null || listing.name.isEmpty()
-                            ? "sickdir" : listing.name);
+                            ? "sdir" : listing.name);
                     buildCrumbs(listing.path);
                     updateEmpty(listing.entries.isEmpty());
                     applyLayout();
@@ -257,7 +261,7 @@ public final class MainActivity extends Activity {
     private void buildCrumbs(String path) {
         crumbs.removeAllViews();
         List<String[]> parts = new ArrayList<>();
-        parts.add(new String[]{"sickdir", "/"});
+        parts.add(new String[]{"sdir", "/"});
 
         String[] segments = path.split("/");
         StringBuilder accumulate = new StringBuilder();
@@ -336,8 +340,8 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshSelectionUi() {
-        boolean gridMode = grid.getVisibility() == View.VISIBLE;
-        int count = gridMode ? gridAdapter.selectedCount() : adapter.selectedCount();
+        boolean gridMode = tilesVisible();
+        int count = gridMode ? activeTiles().selectedCount() : adapter.selectedCount();
         if (count == 0) {
             title.setTypeface(Typeface.DEFAULT_BOLD);
             if (parentPath != null) {
@@ -347,7 +351,7 @@ public final class MainActivity extends Activity {
             return;
         }
         title.setText(count + "개 선택");
-        List<String> names = gridMode ? gridAdapter.selectedPaths() : adapter.selectedPaths();
+        List<String> names = gridMode ? activeTiles().selectedPaths() : adapter.selectedPaths();
         List<String> labels = new ArrayList<>();
         for (String path : names) {
             labels.add(Fmt.baseName(path));
@@ -363,12 +367,36 @@ public final class MainActivity extends Activity {
      * worse than the list, so the button switches between list and grid-of-images and refuses
      * to pretend otherwise.
      */
+    /**
+     * Show the stored mode, degrading to the list when the folder has no pictures to fill a
+     * gallery: a grid of nine blue folders is worse than a list of nine names.
+     */
     private void applyLayout() {
-        boolean gridMode = prefs.grid() && hasImages();
-        grid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
-        list.setVisibility(gridMode ? View.GONE : View.VISIBLE);
-        btnView.setImageResource(gridMode ? R.drawable.ic_view_list : R.drawable.ic_view_grid);
-        btnView.setAlpha(hasImages() ? 1f : 0.4f);
+        ViewMode mode = prefs.viewMode();
+        if (mode == ViewMode.THUMBS && !hasImages()) {
+            mode = ViewMode.LIST;
+        }
+        boolean tiles = mode != ViewMode.LIST;
+        grid.setVisibility(tiles ? View.VISIBLE : View.GONE);
+        list.setVisibility(tiles ? View.GONE : View.VISIBLE);
+        if (tiles) {
+            grid.setAdapter(mode == ViewMode.THUMBS ? galleryAdapter : tileAdapter);
+            grid.setNumColumns(3);
+        }
+        btnView.setImageResource(mode.icon);
+        btnView.setContentDescription(mode.label + " 보기 · 누르면 " + mode.next().label);
+        // THUMBS is only reachable when the folder has pictures, so the button stays live;
+        // it is dimmed only when the folder has neither.
+        btnView.setAlpha(hasImages() || mode != ViewMode.THUMBS ? 1f : 0.4f);
+    }
+
+    /** Whichever tile adapter is currently shown. */
+    private TileAdapter activeTiles() {
+        return prefs.viewMode() == ViewMode.THUMBS ? galleryAdapter : tileAdapter;
+    }
+
+    private boolean tilesVisible() {
+        return grid.getVisibility() == View.VISIBLE;
     }
 
     private boolean hasImages() {
@@ -381,12 +409,13 @@ public final class MainActivity extends Activity {
     }
 
     private void toggleLayout() {
-        if (!hasImages()) {
-            toast("이 폴더에는 사진이 없습니다");
-            return;
+        ViewMode next = prefs.viewMode().next();
+        if (next == ViewMode.THUMBS && !hasImages()) {
+            next = ViewMode.LIST;
         }
-        prefs.grid(!prefs.grid());
+        prefs.viewMode(next);
         applyLayout();
+        toast(next.label + " 보기");
     }
 
     // ------------------------------------------------------------------ row actions
@@ -406,9 +435,9 @@ public final class MainActivity extends Activity {
     }
 
     private void onGridClick(android.widget.AdapterView<?> parent, View view, int position, long id) {
-        Api.Entry entry = gridAdapter.get(position);
-        if (gridAdapter.isSelecting()) {
-            gridAdapter.toggle(entry);
+        Api.Entry entry = activeTiles().get(position);
+        if (activeTiles().isSelecting()) {
+            activeTiles().toggle(entry);
             refreshSelectionUi();
             return;
         }
@@ -431,6 +460,12 @@ public final class MainActivity extends Activity {
         }
         if ("none".equals(entry.preview)) {
             showInfo(entry);
+            return;
+        }
+        // Markdown opens as a document; the editor is one tap away from there. Opening a
+        // README in a text editor is what makes a phone useless for reading documentation.
+        if ("markdown".equals(entry.preview)) {
+            openMarkdown(entry);
             return;
         }
         if ("text".equals(entry.preview) || "code".equals(entry.preview)) {
@@ -463,6 +498,15 @@ public final class MainActivity extends Activity {
             openFile(entry);
             finish();
         }, ignored -> load(currentPath)));
+    }
+
+    private void openMarkdown(Api.Entry entry) {
+        Intent intent = new Intent(this, MarkdownActivity.class);
+        intent.putExtra(MarkdownActivity.EXTRA_PATH, entry.path);
+        intent.putExtra(MarkdownActivity.EXTRA_NAME, entry.name);
+        intent.putExtra(MarkdownActivity.EXTRA_PORT, prefs.port());
+        intent.putExtra(MarkdownActivity.EXTRA_TOKEN, prefs.token());
+        startActivity(intent);
     }
 
     private void openEditor(Api.Entry entry) {
@@ -608,8 +652,8 @@ public final class MainActivity extends Activity {
             showSetup(bridge.read().detail);
             return;
         }
-        boolean gridMode = grid.getVisibility() == View.VISIBLE;
-        int selected = gridMode ? gridAdapter.selectedCount() : adapter.selectedCount();
+        boolean gridMode = tilesVisible();
+        int selected = gridMode ? activeTiles().selectedCount() : adapter.selectedCount();
 
         PopupMenu menu = new PopupMenu(this, anchor);
         android.view.Menu m = menu.getMenu();
@@ -652,13 +696,14 @@ public final class MainActivity extends Activity {
 
     private void clearSelection() {
         adapter.clearSelection();
-        gridAdapter.clearSelection();
+        tileAdapter.clearSelection();
+        galleryAdapter.clearSelection();
         refreshSelectionUi();
     }
 
     private List<String> selectedPaths() {
         return grid.getVisibility() == View.VISIBLE
-                ? gridAdapter.selectedPaths() : adapter.selectedPaths();
+                ? activeTiles().selectedPaths() : adapter.selectedPaths();
     }
 
     private static String sortLabel(String sort) {
@@ -706,7 +751,7 @@ public final class MainActivity extends Activity {
         }, error -> new AlertDialog.Builder(this, R.style.DialogTheme)
                 .setTitle("연결 실패")
                 .setMessage(String.valueOf(error.getMessage())
-                        + "\n\nTermux 에서 `sickdird status` 를 확인해 주세요.")
+                        + "\n\nTermux 에서 `sdird status` 를 확인해 주세요.")
                 .setPositiveButton("닫기", null)
                 .show());
     }
@@ -846,9 +891,11 @@ public final class MainActivity extends Activity {
             spinner.setVisibility(View.GONE);
             searching = true;
             adapter.clearSelection();
-            gridAdapter.clearSelection();
+            tileAdapter.clearSelection();
+            galleryAdapter.clearSelection();
             adapter.setItems(results);
-            gridAdapter.setItems(results);
+            tileAdapter.setItems(results);
+            galleryAdapter.setItems(results);
             applyLayout();
             title.setText("\"" + query + "\"");
             buildCrumbs(root);
@@ -958,8 +1005,8 @@ public final class MainActivity extends Activity {
             closeDrawer();
             return;
         }
-        boolean gridMode = grid.getVisibility() == View.VISIBLE;
-        boolean selecting = gridMode ? gridAdapter.isSelecting() : adapter.isSelecting();
+        boolean gridMode = tilesVisible();
+        boolean selecting = tilesVisible() ? activeTiles().isSelecting() : adapter.isSelecting();
         BackSteps.Step step = BackSteps.decide(selecting, searching, trail);
         switch (step.action) {
             case CLEAR_SELECTION:
@@ -1054,7 +1101,7 @@ public final class MainActivity extends Activity {
         emptyTitle.setText("데몬에 연결되지 않았습니다");
         emptyHint.setText(detail
                 + "\n\nTermux 에서 아래를 실행한 뒤 다시 열어 주세요:\n"
-                + "sickdird token > /sdcard/Download/sickdir-token");
+                + "sdird token > /sdcard/Download/sdir-token");
 
         AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.DialogTheme);
         b.setTitle("연결 설정");

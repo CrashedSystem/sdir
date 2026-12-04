@@ -16,12 +16,13 @@
     android:paddingBottom="9dp"
     android:minHeight="52dp">
 
+    <!-- No tint: each glyph carries its own colors. Tinting here is what made every folder,
+         document and picture the same grey. -->
     <ImageView
         android:id="@+id/icon"
         android:layout_width="24dp"
         android:layout_height="24dp"
-        android:contentDescription="@null"
-        android:tint="@color/fg_dim" />
+        android:contentDescription="@null" />
 
     <TextView
         android:id="@+id/name"

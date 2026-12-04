@@ -262,7 +262,11 @@ fn preview_kind(ext: &str, is_dir: bool) -> &'static str {
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "heic" | "avif" => "image",
         "mp4" | "mkv" | "webm" | "mov" | "3gp" | "avi" => "video",
         "mp3" | "m4a" | "flac" | "ogg" | "wav" | "opus" | "aac" => "audio",
-        "txt" | "md" | "log" | "toml" | "yml" | "yaml" | "conf" | "ini" | "env" => "text",
+        // Markdown gets its own kind: it is readable as plain text, but it is the one text
+        // format where showing the source instead of the rendering is a failure. The app
+        // renders it and falls back to the editor for the raw view.
+        "md" | "markdown" => "markdown",
+        "txt" | "log" | "toml" | "yml" | "yaml" | "conf" | "ini" | "env" => "text",
         "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "java" | "kt" | "c" | "h" | "cpp" | "go"
         | "sh" | "bash" | "json" | "xml" | "html" | "css" | "sql" => "code",
         "zip" | "tar" | "gz" | "xz" | "zst" | "7z" | "apk" | "jar" => "archive",
@@ -953,7 +957,7 @@ mod tests {
 
     #[test]
     fn unique_names_get_a_copy_suffix() {
-        let dir = std::env::temp_dir().join(format!("sickdir-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sdir-test-{}", std::process::id()));
         let _ = fs::create_dir_all(&dir);
         let first = dir.join("note.txt");
         fs::write(&first, b"x").unwrap();

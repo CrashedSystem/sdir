@@ -2,7 +2,7 @@ name: CI
 
 # Everything here runs on a stock ubuntu-latest with nothing but a JDK and the Android SDK
 # pieces the build script actually calls. The daemon is started on its own port with its own
-# state directory, so the API suite never touches a developer's ~/.sickdir.
+# state directory, so the API suite never touches a developer's ~/.sdir.
 #
 # What a Linux runner cannot check is listed in README under "검증 상태": the real Termux
 # filesystem, /sdcard permissions, and installing the APK on a device.
@@ -40,36 +40,36 @@ jobs:
       # the runner's own temp and home, which is the same shape as the phone's.
       - name: API suite
         env:
-          SICKDIR_PORT: "8792"
-          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-state
+          SDIR_PORT: "8792"
+          SDIR_RUNDIR: ${{ runner.temp }}/sdir-state
         run: |
-          ./target/release/sickdird start --detach
+          ./target/release/sdird start --detach
           for i in $(seq 20); do
-            ./target/release/sickdird status | grep -q '"reachable":true' && break
+            ./target/release/sdird status | grep -q '"reachable":true' && break
             sleep 0.5
           done
           bash ./tests/api.sh
-          ./target/release/sickdird stop
+          ./target/release/sdird stop
 
       - name: Daemon stops when the lock holder dies
         env:
-          SICKDIR_PORT: "8793"
-          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-crash
+          SDIR_PORT: "8793"
+          SDIR_RUNDIR: ${{ runner.temp }}/sdir-crash
         run: |
           # A crash must not leave a pidfile that blocks the next start: the flock is the
           # authority, not the file. This is the fterm lesson applied here.
-          ./target/release/sickdird start --detach
-          PID=$(cat "$SICKDIR_RUNDIR/sickdird.pid")
+          ./target/release/sdird start --detach
+          PID=$(cat "$SDIR_RUNDIR/sdird.pid")
           kill -9 "$PID"
           sleep 1
-          ./target/release/sickdird start --detach || (echo "재시작 실패" && exit 1)
-          ./target/release/sickdird status | grep -q '"reachable":true'
-          ./target/release/sickdird stop
+          ./target/release/sdird start --detach || (echo "재시작 실패" && exit 1)
+          ./target/release/sdird status | grep -q '"reachable":true'
+          ./target/release/sdird stop
 
       - name: Lifecycle (pidfile lies, crash recovery, double start)
         env:
-          SICKDIR_PORT: "8891"
-          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-lifecycle
+          SDIR_PORT: "8891"
+          SDIR_RUNDIR: ${{ runner.temp }}/sdir-lifecycle
         run: bash ./tests/lifecycle.sh
 
   apk:
@@ -109,10 +109,10 @@ jobs:
         run: bash ./tests/java.sh
 
       - name: Verify signature
-        run: apksigner verify --print-certs app/build/sickdir.apk
+        run: apksigner verify --print-certs app/build/sdir.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: sickdir-apk
-          path: app/build/sickdir.apk
+          name: sdir-apk
+          path: app/build/sdir.apk
           if-no-files-found: error

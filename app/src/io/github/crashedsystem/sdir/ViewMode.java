@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 /**
  * Which of the three views the content is in.

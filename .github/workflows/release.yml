@@ -52,8 +52,8 @@ jobs:
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app/sickdir.jks
-            echo "KS_PASS=${KEYSTORE_PASS:-sickdir}" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 -d > app/sdir.jks
+            echo "KS_PASS=${KEYSTORE_PASS:-sdir}" >> "$GITHUB_ENV"
             echo "release key restored"
           else
             echo "no keystore secret; a build-time key will be generated"
@@ -67,7 +67,7 @@ jobs:
         with:
           targets: aarch64-linux-android
 
-      - name: Build sickdird for the device
+      - name: Build sdird for the device
         run: |
           SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           NDK_DIR=$(ls -d "$SDK_ROOT/ndk/"* 2>/dev/null | sort -V | tail -n1)
@@ -83,19 +83,19 @@ jobs:
       - name: Assemble dist
         run: |
           mkdir -p dist
-          cp app/build/sickdir.apk dist/sickdir.apk
-          cp target/aarch64-linux-android/release/sickdird dist/sickdird-aarch64-linux-android
+          cp app/build/sdir.apk dist/sdir.apk
+          cp target/aarch64-linux-android/release/sdird dist/sdird-aarch64-linux-android
           cp app/install.sh dist/install.sh
           cp termux-setup.sh dist/termux-setup.sh
-          chmod 755 dist/sickdird-aarch64-linux-android dist/install.sh dist/termux-setup.sh
+          chmod 755 dist/sdird-aarch64-linux-android dist/install.sh dist/termux-setup.sh
           (cd dist && sha256sum * > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            dist/sickdir.apk
-            dist/sickdird-aarch64-linux-android
+            dist/sdir.apk
+            dist/sdird-aarch64-linux-android
 
       - name: Publish
         env:
@@ -103,7 +103,7 @@ jobs:
           TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           gh release create "$TAG" dist/* \
-            --title "sickdir $TAG" \
+            --title "sdir $TAG" \
             --notes "APK 와 aarch64 데몬 바이너리. 설치 안내는 README.md 참고." \
             --repo "${{ github.repository }}" || \
           gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"

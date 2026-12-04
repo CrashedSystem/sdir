@@ -1,19 +1,19 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# sickdird under runit.
+# sdird under runit.
 #
 # `exec` matters: runsv supervises the process it started, so the pid it watches must be the
 # daemon itself, not a shell that forked it. Without exec, `sv restart` would restart the
 # shell and leave the old daemon holding the port.
 #
 # The binary is looked up in three places, in the order a given install would have it:
-#   1. $SICKDIR_BIN, for a caller that wants a specific build
-#   2. ~/sickdir/sickdird, where termux-setup.sh puts a release binary
+#   1. $SDIR_BIN, for a caller that wants a specific build
+#   2. ~/sdir/sdird, where termux-setup.sh puts a release binary
 #   3. this repository's target/, for a working copy built in place
-if [ -n "${SICKDIR_BIN:-}" ] && [ -x "$SICKDIR_BIN" ]; then
-	exec "$SICKDIR_BIN" start
+if [ -n "${SDIR_BIN:-}" ] && [ -x "$SDIR_BIN" ]; then
+	exec "$SDIR_BIN" start
 fi
-if [ -x "$HOME/sickdir/sickdird" ]; then
-	exec "$HOME/sickdir/sickdird" start
+if [ -x "$HOME/sdir/sdird" ]; then
+	exec "$HOME/sdir/sdird" start
 fi
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-exec "$HERE/target/release/sickdird" start
+exec "$HERE/target/release/sdird" start

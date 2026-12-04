@@ -165,7 +165,7 @@ impl Server {
         let addr = format!("{}:{}", self.config.bind, self.config.port);
         let listener = TcpListener::bind(&addr)?;
         logf(&format!(
-            "sickdird {} listening on {addr} roots={}",
+            "sdird {} listening on {addr} roots={}",
             env!("CARGO_PKG_VERSION"),
             self.config
                 .roots
@@ -440,9 +440,9 @@ fn write_response(stream: &mut TcpStream, response: &Response, head_only: Option
 
 pub fn logf(msg: &str) {
     let ts = crate::now_hms();
-    let line = format!("[sickdird {ts}] {msg}\n");
+    let line = format!("[sdird {ts}] {msg}\n");
     // The daemon is started either by runit (stdout -> its log) or by `start --detach`
-    // (stdout -> ~/.sickdir/daemon.log). Either way stdout is the log, so there is one
+    // (stdout -> ~/.sdir/daemon.log). Either way stdout is the log, so there is one
     // destination, not two.
     let mut out = io::stdout();
     let _ = out.write_all(line.as_bytes());

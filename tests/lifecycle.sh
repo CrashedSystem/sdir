@@ -6,7 +6,7 @@
 # a supervisor that restarts the daemon while the app is told it is dead.
 set -uo pipefail
 
-BIN=${BIN:-./target/release/sickdird}
+BIN=${BIN:-./target/release/sdird}
 PASS=0
 FAIL=0
 
@@ -15,20 +15,20 @@ bad() { FAIL=$((FAIL+1)); printf '  FAIL  %s\n     expected: %s\n     got:      
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "$2" "$3"; fi; }
 
 # An isolated state directory and port, so this never touches a real install.
-export SICKDIR_RUNDIR="$HOME/.sickdir-lifecycle-$$"
-export SICKDIR_PORT=${SICKDIR_PORT:-8891}
-PIDFILE="$SICKDIR_RUNDIR/sickdird.pid"
-LOCK="$SICKDIR_RUNDIR/sickdird.lock"
+export SDIR_RUNDIR="$HOME/.sdir-lifecycle-$$"
+export SDIR_PORT=${SDIR_PORT:-8891}
+PIDFILE="$SDIR_RUNDIR/sdird.pid"
+LOCK="$SDIR_RUNDIR/sdird.lock"
 
 cleanup() {
   "$BIN" stop >/dev/null 2>&1
-  rm -rf "$SICKDIR_RUNDIR"
+  rm -rf "$SDIR_RUNDIR"
 }
 trap cleanup EXIT
 
 json() { "$BIN" status 2>/dev/null | sed -n "s/.*\"$1\":\([^,}]*\).*/\1/p"; }
 
-echo "== sickdird lifecycle (port $SICKDIR_PORT) =="
+echo "== sdird lifecycle (port $SDIR_PORT) =="
 
 "$BIN" start --detach >/dev/null 2>&1
 sleep 1

@@ -1,37 +1,37 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# sickdir keeper: lets the app ask for the daemon to be started.
+# sdir keeper: lets the app ask for the daemon to be started.
 #
 # The Android app cannot exec a Termux binary, and RUN_COMMAND broadcasts are silently
 # dropped on this device's Termux build (the broadcast returns result=0 and nothing runs).
 # So the direction is reversed: the app drops a request file in shared storage, this script
 # sees it and starts the daemon.
 #
-#   sickdir-keeper start      foreground watcher (run under runit or nohup)
-#   sickdir-keeper stop
-#   sickdir-keeper status
+#   sdir-keeper start      foreground watcher (run under runit or nohup)
+#   sdir-keeper stop
+#   sdir-keeper status
 #
 # Protocol
-#   /sdcard/Download/sickdir-up     app writes  -> start the daemon
-#   /sdcard/Download/sickdir-token  keeper writes -> the app reads the token
+#   /sdcard/Download/sdir-up     app writes  -> start the daemon
+#   /sdcard/Download/sdir-token  keeper writes -> the app reads the token
 #
 # This file is only meaningful inside Termux; the app's sandbox cannot execute it.
 set -uo pipefail
 
-SHARED="${SICKDIR_SHARED:-/sdcard/Download}"
-UP="$SHARED/sickdir-up"
-TOKEN="$SHARED/sickdir-token"
-LOG="$SHARED/sickdir-keeper.log"
-DEST="${SICKDIR_HOME:-$HOME/sickdir}"
-DAEMON="${SICKDIR_BIN:-}"
+SHARED="${SDIR_SHARED:-/sdcard/Download}"
+UP="$SHARED/sdir-up"
+TOKEN="$SHARED/sdir-token"
+LOG="$SHARED/sdir-keeper.log"
+DEST="${SDIR_HOME:-$HOME/sdir}"
+DAEMON="${SDIR_BIN:-}"
 if [ -z "$DAEMON" ]; then
-  if [ -x "$DEST/sickdird" ]; then
-    DAEMON="$DEST/sickdird"
+  if [ -x "$DEST/sdird" ]; then
+    DAEMON="$DEST/sdird"
   else
-    DAEMON="$(cd "$(dirname "$0")/.." && pwd)/target/release/sickdird"
+    DAEMON="$(cd "$(dirname "$0")/.." && pwd)/target/release/sdird"
   fi
 fi
-PIDFILE="${SICKDIR_RUNDIR:-$HOME/.sickdir}/keeper.pid"
-POLL=${SICKDIR_POLL:-1.0}
+PIDFILE="${SDIR_RUNDIR:-$HOME/.sdir}/keeper.pid"
+POLL=${SDIR_POLL:-1.0}
 
 log() {
   printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> "$LOG" 2>/dev/null || true

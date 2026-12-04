@@ -1,12 +1,12 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# sickdir APK build: aapt2 -> javac -> d8 -> apksigner.
+# sdir APK build: aapt2 -> javac -> d8 -> apksigner.
 #
 # There is no Gradle here on purpose. The app has no dependencies beyond the platform jar
 # and org.json (which android.jar already contains), so a build plugin would be a 200 MB
 # download to run four commands. The same four commands run on a phone and on a CI runner,
 # which is what keeps the two from drifting.
 #
-#   ./app/build.sh                  -> app/build/sickdir.apk
+#   ./app/build.sh                  -> app/build/sdir.apk
 #   ./app/build.sh --clean          remove app/build first
 #
 # Tools: aapt2, d8, apksigner, zipalign, javac, keytool.
@@ -56,7 +56,7 @@ KEYTOOL=$(command -v keytool)
 ZIPALIGN=$(command -v zipalign || true)
 
 VERSION=$(grep -o 'versionName="[^"]*"' "$MANIFEST" | head -1 | cut -d'"' -f2)
-echo "sickdir $VERSION"
+echo "sdir $VERSION"
 echo "android.jar  $SDKJAR"
 
 rm -rf "$OUT"
@@ -141,9 +141,18 @@ fi
 # rebuild replaces the installed app cleanly.
 #
 # Never a release key: this app is not distributed through a store.
-KS="$APP/sickdir.jks"
-KS_PASS="${KS_PASS:-sickdir}"
-KS_ALIAS="${KS_ALIAS:-sickdir}"
+KS="$APP/sdir.jks"
+KS_PASS="${KS_PASS:-sdir}"
+# The alias is whatever the keystore holds, not the app name: this keystore predates a rename
+# and still says sickdir. Read it rather than guessing - a wrong alias fails with "does not
+# contain a key", which says nothing about the real cause.
+if [ -z "${KS_ALIAS:-}" ] && [ -f "$KS" ]; then
+  # "sickdir, Dec 4, 2026, PrivateKeyEntry," -> "sickdir": the line carries the creation date,
+  # so the alias is only the text before the first comma.
+  KS_ALIAS=$("$KEYTOOL" -list -keystore "$KS" -storepass "$KS_PASS" 2>/dev/null \
+    | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -1)
+fi
+KS_ALIAS="${KS_ALIAS:-sdir}"
 if [ ! -f "$KS" ]; then
   # KeyStoreExplorer-style generation is overkill; keytool does the whole job.
   "$KEYTOOL" -genkeypair \
@@ -154,7 +163,7 @@ if [ ! -f "$KS" ]; then
     -keyalg RSA \
     -keysize 2048 \
     -validity 10000 \
-    -dname "CN=sickdir, OU=none, O=none, L=none, ST=none, C=KR" \
+    -dname "CN=sdir, OU=none, O=none, L=none, ST=none, C=KR" \
     -noprompt >/dev/null 2>&1 || die "keytool 실패"
   echo "서명 키 생성: $KS"
 fi
@@ -167,12 +176,12 @@ fi
   --min-sdk-version 26 \
   --v2-signing-enabled true \
   --v3-signing-enabled true \
-  --out "$OUT/sickdir.apk" \
+  --out "$OUT/sdir.apk" \
   "$ALIGNED"
 
-"$APKSIGNER" verify --min-sdk-version 26 "$OUT/sickdir.apk" >/dev/null 2>&1 \
+"$APKSIGNER" verify --min-sdk-version 26 "$OUT/sdir.apk" >/dev/null 2>&1 \
   || die "서명 검증 실패"
 
-SIZE=$(stat -c %s "$OUT/sickdir.apk" 2>/dev/null || stat -f %z "$OUT/sickdir.apk")
+SIZE=$(stat -c %s "$OUT/sdir.apk" 2>/dev/null || stat -f %z "$OUT/sdir.apk")
 echo
-echo "OK  $OUT/sickdir.apk  ($((SIZE / 1024)) KB)"
+echo "OK  $OUT/sdir.apk  ($((SIZE / 1024)) KB)"

@@ -14,9 +14,9 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-APK="$ROOT/app/build/sickdir.apk"
-PKG="io.github.crashedsystem.sickdir"
-REMOTE="/data/local/tmp/sickdir.apk"
+APK="$ROOT/app/build/sdir.apk"
+PKG="io.github.crashedsystem.sdir"
+REMOTE="/data/local/tmp/sdir.apk"
 
 BUILD=1
 LAUNCH=0
@@ -35,7 +35,7 @@ fi
 [ -f "$APK" ] || { echo "APK 가 없습니다: $APK" >&2; exit 1; }
 
 # Stage through shared storage, which Termux can write and `shell` can read.
-STAGE="/sdcard/Download/sickdir.apk"
+STAGE="/sdcard/Download/sdir.apk"
 cp "$APK" "$STAGE"
 
 if ! command -v rish >/dev/null 2>&1; then

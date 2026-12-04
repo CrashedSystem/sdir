@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.content.Context;
 
@@ -17,15 +17,15 @@ import java.util.concurrent.TimeUnit;
  * daemon is a Termux binary. fterm solved the same problem with a "keeper" - a file the app
  * writes and Termux polls - and that is the only channel available here too.
  *
- * <p>So this is a request, not a launch: {@code /sdcard/Download/sickdir-up} appears, the
+ * <p>So this is a request, not a launch: {@code /sdcard/Download/sdir-up} appears, the
  * keeper in Termux sees it and starts the daemon. The app then polls the port. When there is
  * no keeper, the user is told once, with the one command that fixes it - a silent 30-second
  * spinner would be worse than an honest message.
  */
 final class Boot {
 
-    private static final String REQUEST = "/sdcard/Download/sickdir-up";
-    private static final String SHARED_TOKEN = "/sdcard/Download/sickdir-token";
+    private static final String REQUEST = "/sdcard/Download/sdir-up";
+    private static final String SHARED_TOKEN = "/sdcard/Download/sdir-token";
 
     /** How long to wait for the daemon to answer after asking for it. */
     private static final long WAIT_MS = 4000;
@@ -91,6 +91,6 @@ final class Boot {
 
     /** The command to show when the daemon cannot be started from here. */
     static String manualCommand() {
-        return "sickdird start --detach";
+        return "sdird start --detach";
     }
 }

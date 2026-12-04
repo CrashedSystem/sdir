@@ -1,7 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# Install or remove the sickdird runit service.
+# Install or remove the sdird runit service.
 #
-#   ./runit/install.sh install   ~/.sickdir/sickdird 를 $PREFIX/var/service/sickdir 로 연결
+#   ./runit/install.sh install   ~/.sdir/sdird 를 $PREFIX/var/service/sdir 로 연결
 #   ./runit/install.sh remove    서비스 중지 + 링크 제거
 #   ./runit/install.sh status
 #
@@ -10,8 +10,8 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SERVICE="$PREFIX/var/service/sickdir"
-BIN="$ROOT/target/release/sickdird"
+SERVICE="$PREFIX/var/service/sdir"
+BIN="$ROOT/target/release/sdird"
 CMD=${1:-status}
 
 die() { echo "중단: $*" >&2; exit 1; }
@@ -27,15 +27,15 @@ case "$CMD" in
     # runsvdir picks the new directory up on its own; `sv up` only makes the first start
     # immediate.
     sleep 1
-    sv up sickdir 2>/dev/null || true
+    sv up sdir 2>/dev/null || true
     sleep 1
-    sv status sickdir || true
+    sv status sdir || true
     echo
     echo "토큰: $("$BIN" token)"
     ;;
   remove)
     if [ -L "$SERVICE" ] || [ -d "$SERVICE" ]; then
-      sv down sickdir 2>/dev/null || true
+      sv down sdir 2>/dev/null || true
       rm -f "$SERVICE"
       echo "서비스 제거: $SERVICE"
     else
@@ -43,7 +43,7 @@ case "$CMD" in
     fi
     ;;
   status)
-    sv status sickdir 2>/dev/null || echo "서비스가 등록되지 않았습니다 ($SERVICE 없음)"
+    sv status sdir 2>/dev/null || echo "서비스가 등록되지 않았습니다 ($SERVICE 없음)"
     echo
     "$BIN" status 2>/dev/null || true
     ;;

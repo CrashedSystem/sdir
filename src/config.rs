@@ -32,13 +32,13 @@ pub fn home() -> PathBuf {
 impl Config {
     pub fn from_env() -> Config {
         let home = home();
-        let rundir = env_path("SICKDIR_RUNDIR").unwrap_or_else(|| home.join(".sickdir"));
+        let rundir = env_path("SDIR_RUNDIR").unwrap_or_else(|| home.join(".sdir"));
 
-        let port = env::var("SICKDIR_PORT")
+        let port = env::var("SDIR_PORT")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(DEFAULT_PORT);
-        let bind = env::var("SICKDIR_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
+        let bind = env::var("SDIR_BIND").unwrap_or_else(|_| "127.0.0.1".to_string());
 
         let mut roots = Vec::new();
         roots.push(home.clone());
@@ -52,7 +52,7 @@ impl Config {
             roots.push(real);
         }
 
-        if let Some(extra) = env::var("SICKDIR_ROOTS").ok().filter(|v| !v.is_empty()) {
+        if let Some(extra) = env::var("SDIR_ROOTS").ok().filter(|v| !v.is_empty()) {
             for piece in extra.split(':').filter(|p| !p.is_empty()) {
                 roots.push(PathBuf::from(piece));
             }
@@ -72,11 +72,11 @@ impl Config {
     }
 
     pub fn pid_file(&self) -> PathBuf {
-        self.rundir.join("sickdird.pid")
+        self.rundir.join("sdird.pid")
     }
 
     pub fn lock_file(&self) -> PathBuf {
-        self.rundir.join("sickdird.lock")
+        self.rundir.join("sdird.lock")
     }
 
     pub fn log_file(&self) -> PathBuf {
@@ -192,7 +192,7 @@ mod tests {
     fn escape_attempts_are_flagged() {
         // Real directories: `inside_roots` resolves symlinks, so a fictional path proves
         // nothing. This is the actual shape the daemon sees on the device.
-        let base = std::env::temp_dir().join(format!("sickdir-jail-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("sdir-jail-{}", std::process::id()));
         let inner = base.join("home/projects");
         let outside = base.join("elsewhere");
         fs::create_dir_all(&inner).unwrap();

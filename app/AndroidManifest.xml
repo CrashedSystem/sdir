@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="io.github.crashedsystem.sickdir"
+    package="io.github.crashedsystem.sdir"
     android:versionCode="7"
     android:versionName="0.6.0">
 
@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
-        android:label="sickdir"
+        android:label="sdir"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
@@ -26,7 +26,7 @@
         android:theme="@style/AppTheme">
 
         <activity
-            android:name="io.github.crashedsystem.sickdir.MainActivity"
+            android:name="io.github.crashedsystem.sdir.MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density"
@@ -41,19 +41,24 @@
              because this app cannot hand out a file:// path it does not own, and for an APK the
              package installer is the only useful destination. -->
         <provider
-            android:name="io.github.crashedsystem.sickdir.ShareProvider"
-            android:authorities="io.github.crashedsystem.sickdir.files"
+            android:name="io.github.crashedsystem.sdir.ShareProvider"
+            android:authorities="io.github.crashedsystem.sdir.files"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <activity
-            android:name="io.github.crashedsystem.sickdir.EditorActivity"
+            android:name="io.github.crashedsystem.sdir.MarkdownActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|density" />
+
+        <activity
+            android:name="io.github.crashedsystem.sdir.EditorActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|density"
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name="io.github.crashedsystem.sickdir.PreviewActivity"
+            android:name="io.github.crashedsystem.sdir.PreviewActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|density" />
     </application>

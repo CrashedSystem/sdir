@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.view.LayoutInflater;
 import android.view.View;

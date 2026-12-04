@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
@@ -26,7 +26,7 @@ import java.io.FileNotFoundException;
  */
 public final class ShareProvider extends ContentProvider {
 
-    static final String AUTHORITY = "io.github.crashedsystem.sickdir.files";
+    static final String AUTHORITY = "io.github.crashedsystem.sdir.files";
 
     /** The one directory this provider will serve from. */
     private File shareDir() {

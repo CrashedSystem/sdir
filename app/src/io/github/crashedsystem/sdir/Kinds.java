@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 /**
  * Maps a file to its colored glyph.
@@ -84,8 +84,10 @@ final class Kinds {
             case "yml":
             case "yaml":
                 return R.drawable.ic_file_code;
-            case "txt":
             case "md":
+            case "markdown":
+                return R.drawable.ic_file_markdown;
+            case "txt":
             case "log":
             case "conf":
             case "ini":
@@ -107,6 +109,8 @@ final class Kinds {
                 return R.drawable.ic_file_archive;
             case "pdf":
                 return R.drawable.ic_file_pdf;
+            case "markdown":
+                return R.drawable.ic_file_markdown;
             case "text":
                 return R.drawable.ic_file_text;
             default:

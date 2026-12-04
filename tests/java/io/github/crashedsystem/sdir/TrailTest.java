@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 
 /**
@@ -48,9 +48,9 @@ public final class TrailTest {
         Trail trail = new Trail();
         trail.push("/home");
         trail.push("/home/projects");
-        trail.push("/home/projects/sickdir");
+        trail.push("/home/projects/sdir");
         check("폴더 3개를 들어가면 3단계", trail.size() == 3, "size=" + trail.size());
-        check("현재는 마지막 폴더", "/home/projects/sickdir".equals(trail.current()),
+        check("현재는 마지막 폴더", "/home/projects/sdir".equals(trail.current()),
                 "current=" + trail.current());
         check("뒤로 갈 곳이 있다", trail.canGoBack(), "canGoBack was false");
     }
@@ -59,7 +59,7 @@ public final class TrailTest {
         Trail trail = new Trail();
         trail.push("/home");
         trail.push("/home/projects");
-        trail.push("/home/projects/sickdir");
+        trail.push("/home/projects/sdir");
         String previous = trail.pop();
         check("뒤로가기는 부모로 간다", "/home/projects".equals(previous), "got " + previous);
         check("뒤로 간 뒤 현재가 바뀐다", "/home/projects".equals(trail.current()),

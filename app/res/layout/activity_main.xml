@@ -52,7 +52,7 @@
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="middle"
-                android:text="sickdir" />
+                android:text="sdir" />
 
             <ImageButton
                 android:id="@+id/btnView"
@@ -239,7 +239,7 @@
             android:paddingEnd="20dp"
             android:paddingTop="24dp"
             android:paddingBottom="14dp"
-            android:text="sickdir"
+            android:text="sdir"
             android:textColor="@color/fg"
             android:textSize="18sp"
             android:textStyle="bold" />

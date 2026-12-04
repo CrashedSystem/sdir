@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -6,14 +6,14 @@ import android.content.SharedPreferences;
 /** Persisted settings. Small enough that SharedPreferences is the right store. */
 final class Prefs {
 
-    private static final String FILE = "sickdir";
+    private static final String FILE = "sdir";
 
     private static final String KEY_PORT = "port";
     private static final String KEY_TOKEN = "token";
     private static final String KEY_SORT = "sort";
     private static final String KEY_HIDDEN = "hidden";
     private static final String KEY_LAST_PATH = "last_path";
-    private static final String KEY_GRID = "grid";
+    private static final String KEY_VIEW = "view_mode";
     private static final String KEY_INTRO_DONE = "intro_done";
 
     private final SharedPreferences prefs;
@@ -67,12 +67,13 @@ final class Prefs {
         prefs.edit().putString(KEY_LAST_PATH, value).apply();
     }
 
-    boolean grid() {
-        return prefs.getBoolean(KEY_GRID, false);
+    /** LIST, ICONS, or THUMBS. Stored by name so reordering the enum cannot change settings. */
+    ViewMode viewMode() {
+        return ViewMode.fromName(prefs.getString(KEY_VIEW, null));
     }
 
-    void grid(boolean value) {
-        prefs.edit().putBoolean(KEY_GRID, value).apply();
+    void viewMode(ViewMode mode) {
+        prefs.edit().putString(KEY_VIEW, mode == null ? ViewMode.LIST.name() : mode.name()).apply();
     }
 
     boolean introDone() {

@@ -1,10 +1,10 @@
 [package]
-name = "sickdird"
+name = "sdird"
 version = "0.6.0"
 edition = "2021"
 rust-version = "1.75"
 publish = false
-description = "sickdir daemon: the Termux side of an Android file manager"
+description = "sdir daemon: the Termux side of an Android file manager"
 
 # Three crates, all already in fterm's dependency footprint. There is no async runtime on
 # purpose: every request is a thread and the work is blocking filesystem calls, which is what

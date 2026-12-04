@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.view.LayoutInflater;
 import android.view.View;
@@ -80,6 +80,10 @@ final class TileAdapter extends BaseAdapter {
         }
         selected.clear();
         notifyDataSetChanged();
+    }
+
+    boolean isSelected(Api.Entry entry) {
+        return selected.contains(entry.path);
     }
 
     void toggle(Api.Entry entry) {

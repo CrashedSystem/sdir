@@ -1,16 +1,16 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# End-to-end check of the sickdird API against a running daemon.
+# End-to-end check of the sdird API against a running daemon.
 #
 # Every case prints PASS or FAIL with what was expected, so a regression names itself
 # instead of leaving "something broke" behind. It writes only under a scratch folder that it
 # creates and removes.
 set -uo pipefail
 
-BIN=${BIN:-./target/release/sickdird}
-PORT=${SICKDIR_PORT:-8792}
+BIN=${BIN:-./target/release/sdird}
+PORT=${SDIR_PORT:-8792}
 BASE="http://127.0.0.1:$PORT"
 TOKEN=$("$BIN" token)
-SCRATCH="$HOME/.sickdir-test-$$"
+SCRATCH="$HOME/.sdir-test-$$"
 PASS=0
 FAIL=0
 
@@ -23,7 +23,7 @@ check() { # name expected actual
   if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "$2" "$3"; fi
 }
 
-echo "== sickdird API =="
+echo "== sdird API =="
 
 # Fail loudly when there is no daemon. Without this, every case reports 401 "token missing"
 # and the suite looks like an auth bug rather than "nothing is running". `reachable` rather
@@ -61,9 +61,9 @@ resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "${json[@]}" -X POST 
   -d "{\"path\":\"$SCRATCH\",\"name\":\"sub\"}")
 check "같은 이름 mkdir 은 409" "409" "$resp"
 
-printf 'hello sickdir\n' > "$SCRATCH/note.txt"
+printf 'hello sdir\n' > "$SCRATCH/note.txt"
 resp=$(curl -s "${auth[@]}" "$BASE/api/read?path=$SCRATCH/note.txt")
-check "텍스트 파일을 그대로 읽는다" "hello sickdir" "$resp"
+check "텍스트 파일을 그대로 읽는다" "hello sdir" "$resp"
 
 resp=$(curl -s -o /dev/null -w '%{content_type}' "${auth[@]}" "$BASE/api/read?path=$SCRATCH/note.txt")
 check "txt 는 text/plain" "text/plain" "$resp"
@@ -72,7 +72,7 @@ resp=$(curl -s -H "Range: bytes=0-4" "${auth[@]}" -o /dev/null -w '%{http_code}'
 check "Range 요청은 206" "206" "$resp"
 
 resp=$(curl -s -H "Range: bytes=6-12" "${auth[@]}" "$BASE/api/read?path=$SCRATCH/note.txt")
-check "Range 는 그 구간만 준다" "sickdir" "$resp"
+check "Range 는 그 구간만 준다" "sdir" "$resp"
 
 resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/write" \
   -d "{\"path\":\"$SCRATCH/새 파일.txt\",\"content\":\"한글 내용\"}" | jq -r .size)

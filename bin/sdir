@@ -1,0 +1,131 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# sdir — open a folder in the sdir app, from Termux.
+#
+#   sdir                  open the current folder
+#   sdir ~/projects       open that folder
+#   sdir file.txt         open the file (editor for text, preview for images)
+#   sdir --token          print the token the app reads
+#   sdir --status         is the daemon up
+#   sdir --stop           stop the daemon
+#
+# Why a command and not just a launcher icon: the place a file manager is most useful is right
+# after `cd` into a deep folder and not wanting to tap through six levels. `sdir` closes that
+# loop in one word.
+#
+# The app is started with START_PATH, which the activity reads in onCreate and onNewIntent, so
+# a second `sdir` while the app is open navigates instead of stacking a second window.
+set -uo pipefail
+
+DEST="${SDIR_HOME:-$HOME/sdir}"
+PKG="io.github.crashedsystem.sdir"
+SHARED="/sdcard/Download"
+
+find_binary() {
+	if [ -n "${SDIR_BIN:-}" ] && [ -x "$SDIR_BIN" ]; then
+		echo "$SDIR_BIN"
+		return 0
+	fi
+	if [ -x "$DEST/sdird" ]; then
+		echo "$DEST/sdird"
+		return 0
+	fi
+	# Running from a working copy. `readlink -f` first, because the usual install is a symlink
+	# in ~/bin, and dirname of the symlink points at ~/bin rather than the checkout.
+	local self here
+	self=$(readlink -f "$0" 2>/dev/null || echo "$0")
+	here=$(cd "$(dirname "$self")/.." 2>/dev/null && pwd)
+	if [ -n "$here" ] && [ -x "$here/target/release/sdird" ]; then
+		echo "$here/target/release/sdird"
+		return 0
+	fi
+	return 1
+}
+
+# rish is Shizuku's shell; without it there is no way to start an activity from here.
+starter() {
+	if command -v rish >/dev/null 2>&1; then
+		echo "rish"
+	elif command -v adb >/dev/null 2>&1; then
+		echo "adb"
+	fi
+}
+
+die() {
+	printf 'sdir: %s\n' "$*" >&2
+	exit 1
+}
+
+BIN=$(find_binary) || die "sdird 를 찾지 못했습니다. termux-setup.sh 로 설치하거나 --bin 으로 지정하세요"
+
+case "${1:-}" in
+	--token|-t)
+		exec "$BIN" token
+		;;
+	--status|-s)
+		exec "$BIN" status
+		;;
+	--stop)
+		exec "$BIN" stop
+		;;
+	--help|-h)
+		sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+esac
+
+# Resolve the target. No argument means "here", which is the whole point of the command.
+#
+# `cd` into the directory itself when it is a directory, rather than joining dirname+basename:
+# that form left a trailing "/." for `sdir .`, which is not a path anyone wants to see in the
+# breadcrumb.
+TARGET=${1:-$PWD}
+if [ ! -e "$TARGET" ]; then
+	die "없는 경로입니다: $TARGET"
+fi
+if [ -d "$TARGET" ]; then
+	TARGET=$(cd "$TARGET" 2>/dev/null && pwd)
+else
+	TARGET=$(cd "$(dirname "$TARGET")" 2>/dev/null && pwd)/$(basename "$TARGET")
+fi
+
+# The app's roots are $HOME and /storage/emulated/0; anything else is refused by the daemon, so
+# say so here rather than opening the app on an error.
+case "$TARGET" in
+	"$HOME"|"$HOME"/*|/storage/emulated/0|/storage/emulated/0/*) ;;
+	*)
+		die "$TARGET 은(는) 앱이 볼 수 있는 범위 밖입니다 (홈 또는 내부 저장소만)"
+		;;
+esac
+
+# Make sure the daemon is up: the app cannot start it, and a launch against a dead daemon
+# shows the setup dialog instead of the folder.
+if ! "$BIN" status 2>/dev/null | grep -q '"reachable":true'; then
+	printf 'sdir: 데몬을 시작하는 중…\n'
+	"$BIN" start --detach >/dev/null 2>&1
+	for _ in 1 2 3 4 5 6 7 8 9 10; do
+		"$BIN" status 2>/dev/null | grep -q '"reachable":true' && break
+		sleep 0.3
+	done
+fi
+
+# Keep the app's token current; harmless when it has not changed.
+TOKEN=$("$BIN" token 2>/dev/null)
+if [ -n "$TOKEN" ] && [ -d "$SHARED" ]; then
+	printf '%s\n' "$TOKEN" > "$SHARED/sdir-token" 2>/dev/null || true
+fi
+
+HOW=$(starter)
+if [ -z "$HOW" ]; then
+	die "rish 나 adb 가 필요합니다 (Shizuku 또는 USB 디버깅)"
+fi
+
+# The extra is read by MainActivity. One argument, one activity start.
+if [ "$HOW" = "rish" ]; then
+	rish -c "am start -n '$PKG/.MainActivity' -e io.github.crashedsystem.sdir.START_PATH '$TARGET'" >/dev/null 2>&1 \
+		|| die "앱을 열지 못했습니다"
+else
+	adb shell am start -n "$PKG/.MainActivity" -e io.github.crashedsystem.sdir.START_PATH "$TARGET" >/dev/null 2>&1 \
+		|| die "앱을 열지 못했습니다"
+fi
+
+printf 'sdir: %s\n' "$TARGET"

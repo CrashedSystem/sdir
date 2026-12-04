@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -12,7 +12,7 @@ import java.io.File;
  * only place both uids may write is shared storage, so Termux publishes it as a plain file:
  *
  * <pre>
- *   $ sickdird token &gt; /sdcard/Download/sickdir-token
+ *   $ sdird token &gt; /sdcard/Download/sdir-token
  * </pre>
  *
  * <p>{@code /sdcard/Download} is on the app's MANAGE_EXTERNAL_STORAGE grant, which is why the
@@ -23,11 +23,11 @@ final class TokenBridge {
     /** Where Termux publishes the token. Both spellings are checked: the path the user sees
      *  in a file manager and the canonical one the kernel reports. */
     private static final String[] CANDIDATES = {
-            "/sdcard/Download/sickdir-token",
-            "/storage/emulated/0/Download/sickdir-token",
+            "/sdcard/Download/sdir-token",
+            "/storage/emulated/0/Download/sdir-token",
     };
 
-    private static final String PREFS = "sickdir-bridge";
+    private static final String PREFS = "sdir-bridge";
     private static final String KEY_LAST_SEEN = "last_seen_token";
 
     private final Context context;
@@ -73,7 +73,7 @@ final class TokenBridge {
             }
         }
         return new Result(false, "", CANDIDATES[0],
-                "파일이 없습니다. Termux 에서 `sickdird token > /sdcard/Download/sickdir-token` 을 실행하세요");
+                "파일이 없습니다. Termux 에서 `sdird token > /sdcard/Download/sdir-token` 을 실행하세요");
     }
 
     private static String readAll(File file) throws Exception {
@@ -140,9 +140,9 @@ final class TokenBridge {
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             return new android.content.Intent(
                     android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                    android.net.Uri.parse("package:" + "io.github.crashedsystem.sickdir"));
+                    android.net.Uri.parse("package:" + "io.github.crashedsystem.sdir"));
         }
         return new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                android.net.Uri.parse("package:" + "io.github.crashedsystem.sickdir"));
+                android.net.Uri.parse("package:" + "io.github.crashedsystem.sdir"));
     }
 }

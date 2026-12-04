@@ -1,28 +1,37 @@
-# sickdir
+# sdir
 
 Termux 디렉토리를 안드로이드 앱에서 네이티브로 다루기 위한 프로젝트.
 
 폰에서 `/data/data/com.termux/files/home` 을 열려면 터미널에 `cd` 를 치고 `ls` 를 읽어야 한다. 이 앱은 그 자리를 탭으로 대신한다 — fterm 이 셸 앞에 앉은 것과 같은 방식으로.
 
+```bash
+cd ~/projects/some-project
+sdir
+```
+
+`sdir` 한 단어로 지금 있는 폴더가 앱에서 열린다. 여섯 단계를 탭할 필요가 없다.
+
 | | |
 |---|---|
-| APK | 53 KB |
+| APK | 91 KB |
 | 데몬 RSS | 4 MB |
 | 124개 항목 목록 | 13 ms |
 | JPEG 썸네일 | 원본의 3.6% |
 | 목록 정렬 | 폴더 먼저 |
+| 뷰 | 목록 / 아이콘 / 사진 3단계 |
+| 테마 | 라이트·다크 (시스템 따라감) |
 
 ## 구조
 
 ```
-앱 (Java, org.json 만 사용)  --HTTP 127.0.0.1:8792-->  sickdird (Rust)
+앱 (Java, org.json 만 사용)  --HTTP 127.0.0.1:8792-->  sdird (Rust)
                                                          ├ 목록 / 읽기 / 쓰기
                                                          ├ 만들기 / 이름변경 / 복사 / 이동 / 삭제
                                                          ├ 검색 (깊이·개수·시간 3중 제한)
                                                          └ 미리보기용 Range 전송
 ```
 
-안드로이드 앱 샌드박스는 Termux 홈을 읽을 수 없다. fterm 이 PTY 를 위해 `ftermd` 를 둔 것과 같은 이유로, sickdir 는 파일 작업을 위해 데몬을 둔다.
+안드로이드 앱 샌드박스는 Termux 홈을 읽을 수 없다. fterm 이 PTY 를 위해 `ftermd` 를 둔 것과 같은 이유로, sdir 는 파일 작업을 위해 데몬을 둔다.
 
 **왜 SFTP 가 아니라 HTTP 인가.** SFTP 는 `stat` 하나·`readdir` 하나마다 왕복 1회다. 사진 2000장 폴더를 열면 그 왕복이 그대로 지연이 된다. HTTP 는 목록 전체를 1회 응답으로 주고, `Range` 로 파일 일부만 잘라 미리보기를 즉시 띄운다. 실측 124개 항목 = 13 ms, 30 MB 파일 = 69 ms.
 
@@ -31,17 +40,17 @@ Termux 디렉토리를 안드로이드 앱에서 네이티브로 다루기 위�
 ### 1. 데몬
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/CrashedSystem/sickdir/master/termux-setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/CrashedSystem/sdir/master/termux-setup.sh | bash
 ```
 
-데몬 바이너리를 릴리스에서 받아 체크섬을 확인하고, `~/sickdir/sickdird` 에 설치하고, runit 서비스로 등록하고, 토큰을 `/sdcard/Download/sickdir-token` 에 발행한다.
+데몬 바이너리를 릴리스에서 받아 체크섬을 확인하고, `~/sdir/sdird` 에 설치하고, runit 서비스로 등록하고, 토큰을 `/sdcard/Download/sdir-token` 에 발행한다.
 
 직접 빌드하려면:
 
 ```bash
 pkg install rust
 cargo build --release
-./target/release/sickdird start --detach
+./target/release/sdird start --detach
 ```
 
 ### 2. 앱
@@ -50,16 +59,39 @@ APK 는 CI 에서만 나온다. 릴리스에서 받아 설치한다.
 
 ```bash
 # rish (Shizuku) 가 있으면 터치 없이
-curl -fsSL -O https://github.com/CrashedSystem/sickdir/releases/latest/download/sickdir.apk
-rish -c "cp /sdcard/Download/sickdir.apk /data/local/tmp/ && pm install -r /data/local/tmp/sickdir.apk"
+curl -fsSL -O https://github.com/CrashedSystem/sdir/releases/latest/download/sdir.apk
+rish -c "cp /sdcard/Download/sdir.apk /data/local/tmp/ && pm install -r /data/local/tmp/sdir.apk"
 
 # 또는 adb
-adb install -r sickdir.apk
+adb install -r sdir.apk
 ```
 
 `pm install` 이 `/sdcard` 를 읽지 못한다. `system_server` 의 SELinux 도메인에서 fuse 마운트가 보이지 않기 때문이다. 그래서 `/data/local/tmp` 를 거친다.
 
 앱을 처음 열면 저장소 권한을 한 번 요청한다. 토큰은 그 뒤 자동으로 읽힌다.
+
+### 3. `sdir` 명령
+
+Termux 에서 폴더를 열려면 그 폴더로 가서 한 단어면 된다.
+
+```bash
+cd ~/projects/sdir
+sdir                 # 지금 폴더를 연다
+sdir ~/projects      # 다른 폴더
+sdir README.md       # 파일 (텍스트는 편집기, 이미지는 미리보기)
+sdir --status        # 데몬 상태
+sdir --token         # 앱이 읽는 토큰
+```
+
+`sdir` 은 데몬이 안 떠 있으면 먼저 띄우고, 토큰을 `/sdcard/Download` 에 갱신하고,
+`am start ... -e START_PATH <경로>` 로 앱을 연다. 앱이 이미 떠 있으면 그 창의 폴더만
+바뀐다(`onNewIntent`). `rish`(Shizuku) 또는 `adb` 가 필요하다.
+
+설치:
+
+```bash
+ln -sfn ~/projects/sdir/bin/sdir $PREFIX/bin/sdir
+```
 
 ## API
 
@@ -101,21 +133,21 @@ adb install -r sickdir.apk
 
 - `$HOME` — `/data/data/com.termux/files/home`
 - `/storage/emulated/0` — Termux 가 받은 저장소 권한 그대로
-- `SICKDIR_ROOTS` 로 추가한 경로
+- `SDIR_ROOTS` 로 추가한 경로
 
 `../` 로 나가기, 심링크를 따라 루트 밖으로 나가기, 루트 자체를 지우기는 모두 403 이다. 판정은 심링크를 실제로 해석해서 한다. 변경 요청은 전부 로그에 남는다.
 
 ```
-[sickdird 18:28:17] 127.0.0.1:44196 /api/delete -> 200 [.../sub] ok
+[sdird 18:28:17] 127.0.0.1:44196 /api/delete -> 200 [.../sub] ok
 ```
 
 ## 상태 파일
 
 ```
-~/.sickdir/token           0600, 64자 hex
-~/.sickdir/sickdird.pid
-~/.sickdir/sickdird.lock   flock — 프로세스가 어떻게 죽어도 커널이 풀어준다
-~/.sickdir/daemon.log
+~/.sdir/token           0600, 64자 hex
+~/.sdir/sdird.pid
+~/.sdir/sdird.lock   flock — 프로세스가 어떻게 죽어도 커널이 풀어준다
+~/.sdir/daemon.log
 ```
 
 pidfile 만으로는 크래시 뒤 PID 재사용에 속는다. 그래서 `stop` 은 flock 과 `/proc/<pid>/cmdline` 을 함께 확인한다.
@@ -135,7 +167,7 @@ cargo test --release        # 13종: 경로 탈출, 범위 판정, base64, Range
 
 | 항목 | 결과 |
 |---|---|
-| `cargo test` 13종 | 통과 |
+| `cargo test` 18종 | 통과 |
 | `tests/api.sh` 27종 | 통과 |
 | `/sdcard` 목록·쓰기 | 통과 (u0_a334:media_rw 권한) |
 | `~/storage/shared` 심링크 경유 | 통과 |
@@ -146,8 +178,10 @@ cargo test --release        # 13종: 경로 탈출, 범위 판정, base64, Range
 | 빈 폴더에서 크래시 없음 | 통과 |
 | JPEG EXIF 썸네일 추출·캐시·무효화 | 통과 |
 | 편집기: 열기·변경 표시·저장 | 통과 |
+| Markdown 렌더링 (제목·목록·코드·링크·표) | 통과 |
+| `sdir` 명령 (폴더·파일 열기) | 통과 |
 
-CI 가 도는 것: 데몬 유닛 테스트, API 27종, 크래시 후 재시작, APK 빌드와 서명 검증.
+CI 가 도는 것: 데몬 유닛 18종, API 29종, lifecycle 10종, Java 68종(뒤로가기·Markdown), APK 빌드와 서명 검증.
 
 ## 썸네일
 
@@ -157,6 +191,16 @@ CI 가 도는 것: 데몬 유닛 테스트, API 27종, 크래시 후 재시작, 
 
 실측: 12 KB JPEG(EXIF 썸네일 434 B) → **3.6%**. 캐시는 경로+mtime+크기로 키를 잡아,
 파일을 고치면 따로 지우지 않아도 무효가 된다.
+
+## Markdown
+
+`.md` 는 문서로 열린다. 제목·목록·코드블록·링크·표·인용을 렌더링하고, 오른쪽 위
+**원문** 을 누르면 편집기로 넘어간다. 렌더러는 의존성 없이 직접 쓴다 — Gradle 이 없어서
+AAR 을 끌어올 방법이 없고, README 가 쓰는 문법은 그 정도로 작다.
+
+파서(`MarkdownParser`)는 Android 타입을 전혀 쓰지 않는다. 그래야 JVM 에서 실제로 테스트할
+수 있다 — `android.jar` 는 스텁이라 `SpannableStringBuilder` 를 만드는 코드는 실행이 안 된다.
+문서가 무엇을 말하는지는 파서가 정하고, 어떻게 보이는지는 `Markdown` 이 정한다.
 
 ## 앱 화면
 
@@ -170,4 +214,4 @@ CI 가 도는 것: 데몬 유닛 테스트, API 27종, 크래시 후 재시작, 
 ## 다음
 
 - 압축 풀기
-- 앱에서 데몬 켜기 (keeper 는 `termux/sickdir-keeper` 에 있음)
+- 앱에서 데몬 켜기 (keeper 는 `termux/sdir-keeper` 에 있음)

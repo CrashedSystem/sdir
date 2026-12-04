@@ -1,4 +1,4 @@
-package io.github.crashedsystem.sickdir;
+package io.github.crashedsystem.sdir;
 
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;

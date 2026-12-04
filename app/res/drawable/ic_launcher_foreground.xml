@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    sickdir's mark: a folder whose front panel is a list you can read.
+    sdir's mark: a folder whose front panel is a list you can read.
 
     The previous version drew a folder with four black bars inside it, which at 48dp reads as
     noise - the bars were thinner than the stroke of the folder. This one keeps the folder,

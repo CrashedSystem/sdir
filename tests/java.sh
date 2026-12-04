@@ -10,8 +10,8 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT="$ROOT/app/build/tests"
 SDKJAR=${SDKJAR:-$HOME/android-sdk/platforms/android-36/android.jar}
-SRC="$ROOT/app/src/io/github/crashedsystem/sickdir"
-TEST="$ROOT/tests/java/io/github/crashedsystem/sickdir/TrailTest.java"
+SRC="$ROOT/app/src/io/github/crashedsystem/sdir"
+TEST="$ROOT/tests/java/io/github/crashedsystem/sdir/TrailTest.java"
 PASS=0
 FAIL=0
 
@@ -25,15 +25,24 @@ mkdir -p "$OUT"
 # Trail only: no android.* imports, so it runs on a plain JVM. Fmt is left out because its
 # signature mentions Api.Entry, which would drag in the HTTP client and org.json.
 # Trail, BackSteps: neither imports android.*, so both run on a plain JVM.
+# Trail and BackSteps need no Android; Markdown needs android.text, which is in android.jar
+# but only as stubs, so its test checks structure rather than pixels.
+# Trail, BackSteps and MarkdownParser touch no Android type, so they compile against nothing
+# and run for real. Markdown.java (the span builder) is deliberately not here: android.jar is
+# a stub on the JVM and every method throws.
 javac -d "$OUT" -encoding UTF-8 -nowarn \
-  "$SRC/Trail.java" "$SRC/BackSteps.java" \
-  "$TEST" "$ROOT/tests/java/io/github/crashedsystem/sickdir/BackStepsTest.java" \
+  "$SRC/Trail.java" "$SRC/BackSteps.java" "$SRC/MarkdownParser.java" \
+  "$TEST" \
+  "$ROOT/tests/java/io/github/crashedsystem/sdir/BackStepsTest.java" \
+  "$ROOT/tests/java/io/github/crashedsystem/sdir/MarkdownTest.java" \
   2>&1 | head -20 || exit 1
 
 fail=0
-for test in TrailTest BackStepsTest; do
+for test in TrailTest BackStepsTest MarkdownTest; do
   echo "-- $test --"
-  result=$(java -cp "$OUT" "io.github.crashedsystem.sickdir.$test" 2>&1)
+  # android.jar on the runtime classpath too: the span classes are real declarations even
+  # though their methods throw, which is enough for getSpans and toString.
+  result=$(java -cp "$OUT:$SDKJAR" "io.github.crashedsystem.sdir.$test" 2>&1)
   echo "$result"
   echo "$result" | grep -q "FAIL" && fail=1
 done
