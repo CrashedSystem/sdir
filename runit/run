@@ -1,0 +1,7 @@
+#!/data/data/com.termux/files/usr/bin/sh
+# sickdird under runit.
+#
+# `exec` matters: runsv supervises the process it started, so the pid it watches must be the
+# daemon itself, not a shell that forked it. Without exec, `sv restart` would restart the
+# shell and leave the old daemon holding the port.
+exec "$HOME/projects/sickdir/target/release/sickdird" start

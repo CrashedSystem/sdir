@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.crashedsystem.sickdir"
+    android:versionCode="1"
+    android:versionName="0.1.0">
+
+    <!-- 26 is the floor for the things this app leans on (adaptive icons, java.util.stream in
+         the API client). Nothing older is worth supporting on a device running 17. -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The daemon's token is exchanged through /sdcard/Download, the only place both the
+         Termux uid and this app may write. Without all-files access the app cannot read it,
+         and there is no other channel that does not require Termux to be running a command
+         for us. It is granted once, from the screen this app opens. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+
+    <application
+        android:label="sickdir"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
+        android:hardwareAccelerated="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name="io.github.crashedsystem.sickdir.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|uiMode"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="io.github.crashedsystem.sickdir.PreviewActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|density" />
+    </application>
+</manifest>

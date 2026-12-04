@@ -1,0 +1,85 @@
+package io.github.crashedsystem.sickdir;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** Persisted settings. Small enough that SharedPreferences is the right store. */
+final class Prefs {
+
+    private static final String FILE = "sickdir";
+
+    private static final String KEY_PORT = "port";
+    private static final String KEY_TOKEN = "token";
+    private static final String KEY_SORT = "sort";
+    private static final String KEY_HIDDEN = "hidden";
+    private static final String KEY_LAST_PATH = "last_path";
+    private static final String KEY_GRID = "grid";
+    private static final String KEY_INTRO_DONE = "intro_done";
+
+    private final SharedPreferences prefs;
+
+    Prefs(Context context) {
+        this.prefs = context.getApplicationContext()
+                .getSharedPreferences(FILE, Context.MODE_PRIVATE);
+    }
+
+    int port() {
+        return prefs.getInt(KEY_PORT, Api.DEFAULT_PORT);
+    }
+
+    void port(int value) {
+        prefs.edit().putInt(KEY_PORT, value).apply();
+    }
+
+    String token() {
+        return prefs.getString(KEY_TOKEN, "");
+    }
+
+    void token(String value) {
+        prefs.edit().putString(KEY_TOKEN, value == null ? "" : value).apply();
+    }
+
+    boolean hasToken() {
+        return !token().isEmpty();
+    }
+
+    String sort() {
+        return prefs.getString(KEY_SORT, "name");
+    }
+
+    void sort(String value) {
+        prefs.edit().putString(KEY_SORT, value).apply();
+    }
+
+    boolean hidden() {
+        return prefs.getBoolean(KEY_HIDDEN, false);
+    }
+
+    void hidden(boolean value) {
+        prefs.edit().putBoolean(KEY_HIDDEN, value).apply();
+    }
+
+    String lastPath() {
+        return prefs.getString(KEY_LAST_PATH, "~");
+    }
+
+    void lastPath(String value) {
+        prefs.edit().putString(KEY_LAST_PATH, value).apply();
+    }
+
+    boolean grid() {
+        return prefs.getBoolean(KEY_GRID, false);
+    }
+
+    void grid(boolean value) {
+        prefs.edit().putBoolean(KEY_GRID, value).apply();
+    }
+
+    boolean introDone() {
+        return prefs.getBoolean(KEY_INTRO_DONE, false);
+    }
+
+    void introDone(boolean value) {
+        prefs.edit().putBoolean(KEY_INTRO_DONE, value).apply();
+    }
+}

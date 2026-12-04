@@ -1,0 +1,4 @@
+target/
+app/build/
+app/sickdir.jks
+*.jks

@@ -1,0 +1,109 @@
+name: CI
+
+# Everything here runs on a stock ubuntu-latest with nothing but a JDK and the Android SDK
+# pieces the build script actually calls. The daemon is started on its own port with its own
+# state directory, so the API suite never touches a developer's ~/.sickdir.
+#
+# What a Linux runner cannot check is listed in README under "검증 상태": the real Termux
+# filesystem, /sdcard permissions, and installing the APK on a device.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  daemon:
+    name: Daemon (Rust) + API suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Unit tests
+        run: cargo test --release --locked
+
+      # The suite needs a daemon with a token file and a port nobody else uses. The roots are
+      # the runner's own temp and home, which is the same shape as the phone's.
+      - name: API suite
+        env:
+          SICKDIR_PORT: "8792"
+          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-state
+        run: |
+          ./target/release/sickdird start --detach
+          for i in $(seq 20); do
+            ./target/release/sickdird status | grep -q '"reachable":true' && break
+            sleep 0.5
+          done
+          ./tests/api.sh
+          ./target/release/sickdird stop
+
+      - name: Daemon stops when the lock holder dies
+        env:
+          SICKDIR_PORT: "8793"
+          SICKDIR_RUNDIR: ${{ runner.temp }}/sickdir-crash
+        run: |
+          # A crash must not leave a pidfile that blocks the next start: the flock is the
+          # authority, not the file. This is the fterm lesson applied here.
+          ./target/release/sickdird start --detach
+          PID=$(cat "$SICKDIR_RUNDIR/sickdird.pid")
+          kill -9 "$PID"
+          sleep 1
+          ./target/release/sickdird start --detach || (echo "재시작 실패" && exit 1)
+          ./target/release/sickdird status | grep -q '"reachable":true'
+          ./target/release/sickdird stop
+
+  apk:
+    name: APK build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The build script is self-contained, so the only thing it needs from the SDK is
+      # android.jar. Everything else is in the runner image already (aapt2 ships with
+      # build-tools, d8/apksigner too).
+      - name: Set up Android SDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMGR="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK_ROOT/platforms/android-36/android.jar" ]; then
+            yes | "$SDKMGR" "platforms;android-36" >/dev/null
+          fi
+          BT=$(ls -d "$SDK_ROOT/build-tools/"* 2>/dev/null | sort -V | tail -n1)
+          if [ -z "$BT" ]; then
+            yes | "$SDKMGR" "build-tools;35.0.0" >/dev/null
+            BT=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n1)
+          fi
+          echo "SDKJAR=$SDK_ROOT/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "$BT" >> "$GITHUB_PATH"
+
+      - name: Build APK
+        run: ./app/build.sh
+
+      - name: Verify signature
+        run: apksigner verify --print-certs app/build/sickdir.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sickdir-apk
+          path: app/build/sickdir.apk
+          if-no-files-found: error

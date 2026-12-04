@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A folder whose tab reads as a small directory tree: the whole product in one mark.
+         Paths rather than PNGs, so there is one file for every density and no resampling. -->
+    <path
+        android:fillColor="#FF4DA3FF"
+        android:pathData="M20,34 L48,34 L54,42 L88,42 A6,6 0 0,1 94,48 L94,76 A6,6 0 0,1 88,82 L20,82 A6,6 0 0,1 14,76 L14,40 A6,6 0 0,1 20,34 Z" />
+    <path
+        android:fillColor="#FF0E1116"
+        android:pathData="M28,54 L40,54 L40,58 L28,58 Z M28,64 L52,64 L52,68 L28,68 Z M58,54 L80,54 L80,58 L58,58 Z M58,64 L68,64 L68,68 L58,68 Z" />
+</vector>

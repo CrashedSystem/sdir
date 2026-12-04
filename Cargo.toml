@@ -1,0 +1,22 @@
+[package]
+name = "sickdird"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+description = "sickdir daemon: the Termux side of an Android file manager"
+
+# Three crates, all already in fterm's dependency footprint. There is no async runtime on
+# purpose: every request is a thread and the work is blocking filesystem calls, which is what
+# the kernel is good at. An event loop here would only add frames around the same syscalls.
+[dependencies]
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The daemon lives on a phone. Small binary, plain build, and stdout is the log.
+[profile.release]
+opt-level = "z"
+codegen-units = 1
+strip = true
+lto = true

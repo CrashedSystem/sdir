@@ -1,0 +1,346 @@
+package io.github.crashedsystem.sickdir;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The daemon's HTTP API.
+ *
+ * <p>Every call is blocking and must run off the UI thread; callers hand it to
+ * {@link Io#run}. There is no connection pooling because the daemon closes each connection
+ * after one response - the setup costs a few hundred microseconds on loopback and buying
+ * pooling would mean owning a client library the app does not otherwise need.
+ */
+final class Api {
+
+    static final int DEFAULT_PORT = 8792;
+
+    private final int port;
+    private final String token;
+
+    Api(int port, String token) {
+        this.port = port;
+        this.token = token;
+    }
+
+    int port() {
+        return port;
+    }
+
+    // ------------------------------------------------------------------ models
+
+    static final class Entry {
+        String name;
+        String path;
+        String kind;
+        long size;
+        long mtime;
+        String mtimeText;
+        String ext;
+        String mime;
+        boolean hidden;
+        boolean symlink;
+        String target;
+        String preview;
+
+        boolean isDir() {
+            return "dir".equals(kind);
+        }
+
+        static Entry from(JSONObject o) {
+            Entry e = new Entry();
+            e.name = o.optString("name");
+            e.path = o.optString("path");
+            e.kind = o.optString("kind", "file");
+            e.size = o.optLong("size");
+            e.mtime = o.optLong("mtime");
+            e.mtimeText = o.optString("mtime_text");
+            e.ext = o.optString("ext");
+            e.mime = o.optString("mime");
+            e.hidden = o.optBoolean("hidden");
+            e.symlink = o.optBoolean("symlink");
+            e.target = o.isNull("target") ? null : o.optString("target", null);
+            e.preview = o.optString("preview", "none");
+            return e;
+        }
+    }
+
+    static final class Listing {
+        String path;
+        String parent;
+        String name;
+        int dirs;
+        int files;
+        final List<Entry> entries = new ArrayList<>();
+    }
+
+    static final class Root {
+        String name;
+        String label;
+        String path;
+        boolean writable;
+    }
+
+    /** Thrown for anything the user should see as a message rather than a stack trace. */
+    static final class ApiException extends IOException {
+        final int status;
+
+        ApiException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    // ------------------------------------------------------------------ calls
+
+    Listing list(String path, String sort, boolean hidden) throws IOException {
+        JSONObject o = get("/api/list", "path", path, "sort", sort, "hidden", hidden ? "1" : "0");
+        Listing out = new Listing();
+        out.path = o.optString("path");
+        out.parent = o.isNull("parent") ? null : o.optString("parent", null);
+        out.name = o.optString("name");
+        out.dirs = o.optInt("dirs");
+        out.files = o.optInt("files");
+        JSONArray arr = o.optJSONArray("entries");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            out.entries.add(Entry.from(arr.optJSONObject(i)));
+        }
+        return out;
+    }
+
+    List<Root> roots() throws IOException {
+        JSONObject o = get("/api/roots");
+        List<Root> out = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("roots");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject r = arr.optJSONObject(i);
+            Root root = new Root();
+            root.name = r.optString("name");
+            root.label = r.optString("label");
+            root.path = r.optString("path");
+            root.writable = r.optBoolean("writable");
+            out.add(root);
+        }
+        return out;
+    }
+
+    JSONObject health() throws IOException {
+        return get("/api/health");
+    }
+
+    List<Entry> search(String root, String query, int limit) throws IOException {
+        JSONObject o = get("/api/search", "path", root, "q", query, "limit", String.valueOf(limit));
+        List<Entry> out = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("entries");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            out.add(Entry.from(arr.optJSONObject(i)));
+        }
+        return out;
+    }
+
+    /** Raw bytes of a whole file. Used by the preview screen for images under a size cap. */
+    byte[] read(String path, long maxBytes) throws IOException {
+        HttpURLConnection conn = open("GET", "/api/read", "path", path);
+        try {
+            long declared = conn.getContentLengthLong();
+            if (declared > maxBytes) {
+                throw new ApiException(413, "파일이 너무 큽니다 (" + Fmt.size(declared) + ")");
+            }
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                throw errorFor(conn, code);
+            }
+            try (InputStream in = conn.getInputStream()) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream(
+                        declared > 0 ? (int) declared : 8192);
+                byte[] buf = new byte[32768];
+                long total = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > maxBytes) {
+                        throw new ApiException(413, "파일이 너무 큽니다");
+                    }
+                    out.write(buf, 0, n);
+                }
+                return out.toByteArray();
+            }
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    void mkdir(String parent, String name) throws IOException {
+        post("/api/mkdir", obj("path", parent, "name", name));
+    }
+
+    String rename(String path, String name) throws IOException {
+        JSONObject o = post("/api/rename", obj("path", path, "name", name));
+        return o.optString("path", path);
+    }
+
+    void delete(List<String> paths) throws IOException {
+        JSONArray arr = new JSONArray();
+        for (String p : paths) {
+            arr.put(p);
+        }
+        post("/api/delete", obj("paths", arr));
+    }
+
+    String copyOrMove(String path, String dest, boolean move) throws IOException {
+        JSONObject o = post(move ? "/api/move" : "/api/copy", obj("path", path, "dest", dest));
+        return o.optString("path", dest);
+    }
+
+    void writeText(String path, String content, boolean overwrite) throws IOException {
+        post("/api/write", obj("path", path, "content", content, "overwrite", overwrite));
+    }
+
+    /**
+     * Builds one request object. Android's org.json throws a checked JSONException on every
+     * put, which would otherwise put a try block around each literal; the values here are
+     * strings and booleans that cannot fail, so collecting them in one place is honest.
+     */
+    private static JSONObject obj(Object... kv) throws IOException {
+        JSONObject o = new JSONObject();
+        try {
+            for (int i = 0; i + 1 < kv.length; i += 2) {
+                o.put(String.valueOf(kv[i]), kv[i + 1]);
+            }
+        } catch (org.json.JSONException e) {
+            throw new IOException("요청을 만들 수 없습니다: " + e.getMessage(), e);
+        }
+        return o;
+    }
+
+    /** URL the preview screen hands to BitmapFactory-free consumers such as a WebView. */
+    String fileUrl(String path) {
+        return "http://127.0.0.1:" + port + "/api/read?token=" + enc(token) + "&path=" + enc(path);
+    }
+
+    // ------------------------------------------------------------------ transport
+
+    private JSONObject get(String endpoint, String... kv) throws IOException {
+        HttpURLConnection conn = open("GET", endpoint, kv);
+        try {
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                throw errorFor(conn, code);
+            }
+            return parse(body(conn));
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private static JSONObject parse(String text) throws IOException {
+        try {
+            return new JSONObject(text);
+        } catch (org.json.JSONException e) {
+            throw new IOException("데몬 응답을 해석할 수 없습니다: " + e.getMessage(), e);
+        }
+    }
+
+    private JSONObject post(String endpoint, JSONObject payload) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) urlFor(endpoint).openConnection();
+        byte[] bytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+        try {
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("Content-Length", String.valueOf(bytes.length));
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(60000);
+            try (OutputStream out = conn.getOutputStream()) {
+                out.write(bytes);
+            }
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                throw errorFor(conn, code);
+            }
+            String text = body(conn);
+            return text.isEmpty() ? new JSONObject() : parse(text);
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private HttpURLConnection open(String method, String endpoint, String... kv) throws IOException {
+        URL url = urlFor(endpoint, kv);
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        conn.setRequestMethod(method);
+        conn.setRequestProperty("Authorization", "Bearer " + token);
+        // A listing is small and the daemon answers in milliseconds; anything slower than this
+        // means the daemon is gone and waiting longer only freezes the screen.
+        conn.setConnectTimeout(5000);
+        conn.setReadTimeout(30000);
+        return conn;
+    }
+
+    private URL urlFor(String endpoint, String... kv) throws IOException {
+        StringBuilder sb = new StringBuilder("http://127.0.0.1:")
+                .append(port)
+                .append(endpoint);
+        char sep = '?';
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            sb.append(sep).append(enc(kv[i])).append('=').append(enc(kv[i + 1] == null ? "" : kv[i + 1]));
+            sep = '&';
+        }
+        return new URL(sb.toString());
+    }
+
+    private static String enc(String s) {
+        try {
+            return URLEncoder.encode(s, "UTF-8");
+        } catch (Exception e) {
+            return s;
+        }
+    }
+
+    private static String body(HttpURLConnection conn) throws IOException {
+        InputStream in = conn.getInputStream();
+        try (InputStream stream = in) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = stream.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        }
+    }
+
+    private static ApiException errorFor(HttpURLConnection conn, int code) {
+        String message = "HTTP " + code;
+        try (InputStream in = conn.getErrorStream()) {
+            if (in != null) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                JSONObject err = new JSONObject(out.toString("UTF-8"));
+                String detail = err.optString("message");
+                if (!detail.isEmpty()) {
+                    message = detail;
+                }
+            }
+        } catch (Exception ignored) {
+            // A body that is not the JSON error shape is not worth replacing the status with.
+        }
+        return new ApiException(code, message);
+    }
+}
