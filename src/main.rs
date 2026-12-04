@@ -8,6 +8,7 @@ mod api;
 mod config;
 mod extract;
 mod http;
+mod pins;
 mod thumb;
 
 use std::fs;

@@ -69,6 +69,8 @@ public final class MainActivity extends Activity {
     private final Trail trail = new Trail();
     private boolean searching;
     private boolean drawerOpen;
+    /** False when the current folder is inside a read-only root (the Termux data directory). */
+    private boolean writableHere = true;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -225,29 +227,160 @@ public final class MainActivity extends Activity {
                 });
     }
 
+    /**
+     * The drawer: two fixed places, then the user's pins.
+     *
+     * <p>Two sections, not one list. The first is what the app is for and never changes. The
+     * second is whatever the user pinned, plus a row to pin the current folder - so the answer
+     * to "where is my project" is a folder they chose rather than one the app guessed at.
+     */
     private void loadPlaces() {
         if (api == null) {
             return;
         }
-        Io.read(api::places, places -> {
+        Io.read(() -> new Object[]{api.places(), api.pins()}, result -> {
+            @SuppressWarnings("unchecked")
+            java.util.List<Api.Place> places = (java.util.List<Api.Place>) result[0];
+            @SuppressWarnings("unchecked")
+            java.util.List<Api.Pin> pins = (java.util.List<Api.Pin>) result[1];
+
             placeList.removeAllViews();
+
+            placeList.addView(sectionHeader("장소"));
             for (Api.Place place : places) {
-                View row = getLayoutInflater().inflate(R.layout.row_place, placeList, false);
-                ImageView icon = row.findViewById(R.id.placeIcon);
-                TextView label = row.findViewById(R.id.placeLabel);
-                icon.setImageResource(Kinds.iconForPlace(place.icon));
-                label.setText(place.label);
-                row.setSelected(place.path.equals(currentPath));
-                row.setOnClickListener(v -> {
-                    closeDrawer();
-                    trail.clear();
-                    trail.push(place.path);
-                    load(place.path);
-                });
-                placeList.addView(row);
+                placeList.addView(placeRow(place.label, place.path,
+                        Kinds.iconForPlace(place.icon), null));
             }
+
+            placeList.addView(sectionHeader("고정한 폴더"));
+            if (pins.isEmpty()) {
+                TextView hint = new TextView(this);
+                hint.setText("지금 폴더를 고정하면 여기에 나옵니다");
+                hint.setTextColor(getColor(R.color.fg_faint));
+                hint.setTextSize(11);
+                hint.setPadding(dp(22), dp(4), dp(22), dp(10));
+                placeList.addView(hint);
+            }
+            for (Api.Pin pin : pins) {
+                placeList.addView(placeRow(pin.display(), pin.path,
+                        Kinds.iconForPin(pin.icon), pin));
+            }
+            placeList.addView(placeRow("지금 폴더 고정", null, R.drawable.ic_pin, "PIN_CURRENT"));
+
             drawerInfo.setText(Fmt.shortPath(currentPath, 30));
         }, error -> drawerInfo.setText("장소를 읽을 수 없습니다"));
+    }
+
+    private TextView sectionHeader(String text) {
+        TextView header = new TextView(this);
+        header.setText(text);
+        header.setTextSize(11);
+        header.setTypeface(Typeface.DEFAULT_BOLD);
+        header.setTextColor(getColor(R.color.fg_faint));
+        header.setPadding(dp(22), dp(14), dp(22), dp(6));
+        return header;
+    }
+
+    /**
+     * One drawer row. `pin` is null for a fixed place, a Pin for a pinned folder, and the
+     * string "PIN_CURRENT" for the action row.
+     */
+    private View placeRow(String label, String path, int icon, Object pin) {
+        View row = getLayoutInflater().inflate(R.layout.row_place, placeList, false);
+        ImageView iconView = row.findViewById(R.id.placeIcon);
+        TextView labelView = row.findViewById(R.id.placeLabel);
+        iconView.setImageResource(icon);
+        labelView.setText(label);
+
+        boolean isPinAction = pin instanceof String;
+        if (isPinAction) {
+            labelView.setTextColor(getColor(R.color.accent));
+            iconView.setAlpha(0.9f);
+            row.setOnClickListener(v -> {
+                pinCurrentFolder();
+            });
+            return row;
+        }
+
+        if (path != null) {
+            row.setSelected(path.equals(currentPath));
+        }
+        row.setOnClickListener(v -> {
+            closeDrawer();
+            if (path != null) {
+                trail.clear();
+                trail.push(path);
+                load(path);
+            }
+        });
+        if (pin instanceof Api.Pin) {
+            final Api.Pin p = (Api.Pin) pin;
+            row.setOnLongClickListener(v -> {
+                showPinOptions(p);
+                return true;
+            });
+        }
+        return row;
+    }
+
+    /** Pin the folder on screen, with an icon chosen from a fixed set. */
+    private void pinCurrentFolder() {
+        closeDrawer();
+        new Sheet.Builder(this)
+                .title("아이콘 선택")
+                .subtitle(Fmt.baseName(currentPath))
+                .item("folder", "폴더", R.drawable.ic_folder_blue)
+                .item("star", "별", R.drawable.ic_pin)
+                .item("image", "사진", R.drawable.ic_place_image)
+                .item("video", "동영상", R.drawable.ic_place_video)
+                .item("audio", "음악", R.drawable.ic_place_audio)
+                .item("code", "코드", R.drawable.ic_file_code)
+                .item("document", "문서", R.drawable.ic_place_document)
+                .item("download", "다운로드", R.drawable.ic_place_download)
+                .item("storage", "저장소", R.drawable.ic_place_storage)
+                .show(icon -> Io.write(() -> {
+                    long id = api.addPin(currentPath);
+                    api.updatePin(id, "", icon);
+                    return id;
+                }, id -> {
+                    toast("고정했습니다");
+                    loadPlaces();
+                }, error -> toast("고정할 수 없습니다: " + error.getMessage())));
+    }
+
+    /** Long-press a pin: change its icon or remove it. */
+    private void showPinOptions(Api.Pin pin) {
+        new Sheet.Builder(this)
+                .title(pin.display())
+                .subtitle(Fmt.shortPath(pin.path, 44))
+                .item("icon", "아이콘 변경", null, R.drawable.ic_pin)
+                .danger("remove", "고정 해제", R.drawable.ic_delete)
+                .show(id -> {
+                    if ("remove".equals(id)) {
+                        Io.write(() -> {
+                            api.removePin(pin.id);
+                            return pin.id;
+                        }, ignored -> loadPlaces(),
+                                error -> toast("해제할 수 없습니다: " + error.getMessage()));
+                        return;
+                    }
+                    new Sheet.Builder(this)
+                            .title("아이콘 선택")
+                            .item("folder", "폴더", R.drawable.ic_folder_blue)
+                            .item("star", "별", R.drawable.ic_pin)
+                            .item("image", "사진", R.drawable.ic_place_image)
+                            .item("video", "동영상", R.drawable.ic_place_video)
+                            .item("audio", "음악", R.drawable.ic_place_audio)
+                            .item("code", "코드", R.drawable.ic_file_code)
+                            .item("document", "문서", R.drawable.ic_place_document)
+                            .item("download", "다운로드", R.drawable.ic_place_download)
+                            .item("storage", "저장소", R.drawable.ic_place_storage)
+                            .show(icon -> Io.write(() -> {
+                                api.updatePin(pin.id, pin.label, icon);
+                                return pin.id;
+                            }, ignored -> loadPlaces(),
+                                    error -> toast("바꿀 수 없습니다: " + error.getMessage())));
+                });
     }
 
     // ------------------------------------------------------------------ listing
@@ -286,6 +419,7 @@ public final class MainActivity extends Activity {
                     buildCrumbs(listing.path);
                     updateEmpty(listing.entries.isEmpty());
                     applyLayout();
+                    updateWritable(listing.path);
                     updateStatus(listing);
                     refreshSelectionUi();
                     loadPlaces();
@@ -305,69 +439,100 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Breadcrumb: one chip per path segment, so jumping up three levels is one tap instead of
-     * three back presses.
+     * Breadcrumb: the real path, one chip per segment, ending at the folder you are in.
+     *
+     * <p>Two things it must not do, both of which it did before. It must not label the root
+     * with the app's name - a breadcrumb that starts "sdir" tells you nothing about where you
+     * are. And it must not collapse the middle with an ellipsis that jumps somewhere the user
+     * never chose: a path is a series of folders, and every chip has to be one of them.
+     *
+     * <p>When the path is longer than the screen, the leading segments are dropped rather than
+     * the trailing ones. The last chips are where you are; the first are context you already
+     * know, and a horizontal scroll reaches them.
      */
     private void buildCrumbs(String path) {
         crumbs.removeAllViews();
-        List<String[]> parts = new ArrayList<>();
-        parts.add(new String[]{"sdir", "/"});
 
-        String[] segments = path.split("/");
+        List<String[]> segments = new ArrayList<>();
+        String[] raw = path.split("/");
         StringBuilder accumulate = new StringBuilder();
-        for (String segment : segments) {
+        for (String segment : raw) {
             if (segment.isEmpty()) {
                 continue;
             }
             accumulate.append('/').append(segment);
-            parts.add(new String[]{segment, accumulate.toString()});
+            segments.add(new String[]{segment, accumulate.toString()});
+        }
+        if (segments.isEmpty()) {
+            // "/" itself.
+            segments.add(new String[]{"/", "/"});
         }
 
-        if (parts.size() > 4) {
-            // A deep Termux path has more segments than a phone can show; keep the root, an
-            // ellipsis that jumps two up, and the last two.
-            List<String[]> trimmed = new ArrayList<>();
-            trimmed.add(parts.get(0));
-            trimmed.add(new String[]{"…", parts.get(parts.size() - 3)[1]});
-            trimmed.add(parts.get(parts.size() - 2));
-            trimmed.add(parts.get(parts.size() - 1));
-            parts = trimmed;
+        // Long paths: keep the tail, which is where the user is. The dropped head is replaced
+        // by the root chip so the crumb still starts at a real place.
+        int maxChips = 5;
+        int from = Math.max(0, segments.size() - maxChips);
+        boolean dropped = from > 0;
+
+        if (dropped) {
+            addChip("/", "/", false);
         }
 
-        for (int i = 0; i < parts.size(); i++) {
-            String[] part = parts.get(i);
-            boolean last = i == parts.size() - 1;
-            TextView chip = new TextView(this);
-            chip.setText(part[0]);
-            chip.setTextSize(12);
-            chip.setMaxLines(1);
-            chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            chip.setPadding(dp(6), dp(3), dp(6), dp(3));
-            chip.setTextColor(getColor(last ? R.color.fg : R.color.accent));
-            if (last) {
-                chip.setTypeface(Typeface.DEFAULT_BOLD);
-            } else {
-                final String target = part[1];
-                chip.setOnClickListener(v -> {
-                    trail.truncateTo(target);
-                    if (!trail.canGoBack() && !currentPath.equals(target)) {
-                        trail.clear();
-                        trail.push(target);
-                    }
-                    load(target);
-                });
+        for (int index = 0; index < segments.size(); index++) {
+            if (index < from) {
+                continue;
             }
-            crumbs.addView(chip);
-
-            if (!last) {
-                TextView sep = new TextView(this);
-                sep.setText("›");
-                sep.setTextSize(12);
-                sep.setTextColor(getColor(R.color.fg_faint));
-                sep.setPadding(dp(1), 0, dp(1), 0);
-                crumbs.addView(sep);
-            }
+            boolean last = index == segments.size() - 1;
+            addChip(segments.get(index)[0], segments.get(index)[1], last);
         }
+    }
+
+    /** One clickable crumb. The current folder is bold and not a link. */
+    private void addChip(String label, String target, boolean current) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextSize(12);
+        chip.setMaxLines(1);
+        chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        chip.setPadding(dp(7), dp(3), dp(7), dp(3));
+        chip.setTextColor(getColor(current ? R.color.fg : R.color.accent));
+        if (current) {
+            chip.setTypeface(Typeface.DEFAULT_BOLD);
+        } else {
+            chip.setOnClickListener(v -> {
+                trail.truncateTo(target);
+                if (!trail.canGoBack() && !currentPath.equals(target)) {
+                    trail.clear();
+                    trail.push(target);
+                }
+                load(target);
+            });
+        }
+        crumbs.addView(chip);
+
+        if (!current) {
+            TextView separator = new TextView(this);
+            separator.setText("/");
+            separator.setTextSize(12);
+            separator.setTextColor(getColor(R.color.fg_faint));
+            separator.setPadding(dp(1), 0, dp(1), 0);
+            crumbs.addView(separator);
+        }
+    }
+
+    /**
+     * Whether the folder on screen accepts writes.
+     *
+     * <p>Asked once per listing instead of per action: the daemon is the authority and would
+     * refuse anyway, but a menu that offers "삭제" and then answers 403 is a menu that lied.
+     * The rule mirrors the daemon's: writes are allowed in the home and in shared storage,
+     * not in the Termux data directory that the breadcrumb can reach.
+     */
+    private void updateWritable(String path) {
+        String p = path == null ? "" : path;
+        boolean home = p.startsWith("/data/data/com.termux/files/home");
+        boolean shared = p.startsWith("/storage/emulated/0");
+        writableHere = home || shared;
     }
 
     private void updateStatus(Api.Listing listing) {
@@ -710,16 +875,21 @@ public final class MainActivity extends Activity {
         if (selected > 0) {
             Sheet.Builder sheet = new Sheet.Builder(this)
                     .title(selected + "개 선택")
-                    .subtitle(selected == 1
-                            ? Fmt.baseName(selectedPaths().get(0))
-                            : "여러 항목에 한 번에 적용됩니다")
-                    .item("move", "이동", "다른 폴더로 옮기기", R.drawable.ic_folder_blue)
-                    .item("rename", "이름 변경", null, R.drawable.ic_file_text);
+                    .subtitle(writableHere
+                            ? (selected == 1 ? Fmt.baseName(selectedPaths().get(0))
+                                    : "여러 항목에 한 번에 적용됩니다")
+                            : "읽기 전용 폴더입니다");
+            if (writableHere) {
+                sheet.item("move", "이동", "다른 폴더로 옮기기", R.drawable.ic_folder_blue)
+                        .item("rename", "이름 변경", null, R.drawable.ic_file_text);
+            }
             if (selected == 1) {
                 sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_file_code);
             }
-            sheet.danger("delete", "삭제", R.drawable.ic_delete)
-                    .item("clear", "선택 해제", null, R.drawable.ic_view_list);
+            if (writableHere) {
+                sheet.danger("delete", "삭제", R.drawable.ic_delete);
+            }
+            sheet.item("clear", "선택 해제", null, R.drawable.ic_view_list);
             sheet.show(id -> {
                 switch (id) {
                     case "move": promptMove(); break;
@@ -737,7 +907,8 @@ public final class MainActivity extends Activity {
         new Sheet.Builder(this)
                 .title(Fmt.baseName(currentPath).isEmpty() ? "sickdir" : Fmt.baseName(currentPath))
                 .subtitle(Fmt.count(count, 0).isEmpty() ? null : count + "개 항목")
-                .item("mkdir", "새 폴더", R.drawable.ic_folder_blue)
+                .item("mkdir", writableHere ? "새 폴더" : "새 폴더 (읽기 전용)",
+                        R.drawable.ic_folder_blue)
                 .item("mkfile", "새 파일", R.drawable.ic_file_text)
                 .item("sort", "정렬", sortLabel(prefs.sort()) + " 순", R.drawable.ic_sort)
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
@@ -746,8 +917,20 @@ public final class MainActivity extends Activity {
                 .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
                 .show(id -> {
                     switch (id) {
-                        case "mkdir": promptNewFolder(); break;
-                        case "mkfile": promptNewFile(); break;
+                        case "mkdir":
+                            if (!writableHere) {
+                                toast("읽기 전용 폴더입니다");
+                                break;
+                            }
+                            promptNewFolder();
+                            break;
+                        case "mkfile":
+                            if (!writableHere) {
+                                toast("읽기 전용 폴더입니다");
+                                break;
+                            }
+                            promptNewFile();
+                            break;
                         case "sort": cycleSort(); break;
                         case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
                         case "refresh": load(currentPath, true); break;

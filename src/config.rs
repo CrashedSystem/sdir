@@ -17,7 +17,12 @@ pub struct Config {
     pub port: u16,
     pub bind: String,
     pub rundir: PathBuf,
+    /// Everything the app may read.
     pub roots: Vec<PathBuf>,
+    /// The subset it may write to. The Termux data directory is readable so the breadcrumb can
+    /// walk up to it, but writing there means writing into the package's own files, which is
+    /// not something a file manager should do by accident.
+    pub writable_roots: Vec<PathBuf>,
     pub home: PathBuf,
 }
 
@@ -43,6 +48,17 @@ impl Config {
         let mut roots = Vec::new();
         roots.push(home.clone());
 
+        // The Termux app's own data directory, one level above home.
+        //
+        // Why: the breadcrumb shows the real path, so `com.termux` appears above `files` and
+        // `home`. A chip that looks clickable and answers 403 is worse than no chip, and the
+        // user's own config (`usr/etc`, `usr/var`) lives up there. Read-only - see
+        // `writable_roots`.
+        let termux_data = PathBuf::from("/data/data/com.termux");
+        if termux_data.is_dir() {
+            roots.push(termux_data);
+        }
+
         // Termux creates ~/storage/shared -> /storage/emulated/0 when the user runs
         // `termux-setup-storage`. Both spellings are added: the app shows whichever the
         // user opened, and the canonical form is what the jail compares against.
@@ -58,11 +74,14 @@ impl Config {
             }
         }
 
+        let writable_roots = writable_roots(&roots, &home);
+
         Config {
             port,
             bind,
             rundir,
             roots: dedup_canonical(roots),
+            writable_roots,
             home,
         }
     }
@@ -87,6 +106,23 @@ impl Config {
         fs::create_dir_all(&self.rundir)?;
         restrict(&self.rundir, 0o700)
     }
+}
+
+/// Which of the roots accept writes.
+///
+/// The home and shared storage are the user's own data. The Termux data directory is not: it
+/// holds the package's files, and a stray drag in a file manager should not be able to remove
+/// `usr/lib`. Read-only means the breadcrumb still works and nothing else does.
+fn writable_roots(roots: &[PathBuf], home: &Path) -> Vec<PathBuf> {
+    let readonly = Path::new("/data/data/com.termux");
+    let mut out = Vec::new();
+    for root in roots {
+        let resolved = fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        if resolved == home || !resolved.starts_with(readonly) {
+            out.push(resolved);
+        }
+    }
+    out
 }
 
 fn dedup_canonical(paths: Vec<PathBuf>) -> Vec<PathBuf> {

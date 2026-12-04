@@ -54,6 +54,7 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
         "/api/health" => return Response::ok(stats.clone()),
         "/api/roots" => return roots_response(config),
         "/api/places" => return places_response(config),
+        "/api/pins" => return crate::pins::route(config, req),
         "/api/list" => return list_response(config, req),
         "/api/stat" => return stat_response(config, req),
         "/api/search" => return search_response(config, req),
@@ -118,15 +119,19 @@ fn roots_response(config: &Config) -> Response {
                 "name": name,
                 "label": label,
                 "path": root.to_string_lossy(),
-                "writable": is_writable(root),
+                "writable": config::inside_roots(root, &config.writable_roots)
+                    && is_writable(root),
             })
         })
         .collect();
     Response::ok(json!({ "roots": roots, "home": config.home.to_string_lossy() }))
 }
 
-/// A named place: the sidebar's rows. More useful than a bare root list because "Downloads"
-/// is what a person looks for, not "/storage/emulated/0/Download".
+/// The sidebar's fixed section: exactly two places.
+///
+/// <p>It used to be ten guessed locations (DCIM, Movies, Music, Documents...), which is a list
+/// nobody read. The two that matter are the tree this app exists for and the phone's shared
+/// storage; everything else is a pin the user made, in the section below.
 #[derive(Serialize)]
 pub struct Place {
     name: &'static str,
@@ -138,34 +143,30 @@ pub struct Place {
 
 fn places_response(config: &Config) -> Response {
     let home = config.home.to_string_lossy().into_owned();
-    let shared = "/storage/emulated/0";
+    let shared = "/storage/emulated/0".to_string();
+
     let candidates: Vec<(&'static str, &'static str, String, &'static str)> = vec![
-        ("home", "홈", home.clone(), "home"),
-        ("projects", "프로젝트", format!("{home}/projects"), "folder"),
-        ("downloads", "Termux 다운로드", format!("{home}/downloads"), "download"),
-        ("shared", "내부 저장소", shared.to_string(), "storage"),
-        ("dcim", "사진", format!("{shared}/DCIM"), "image"),
-        ("pictures", "Pictures", format!("{shared}/Pictures"), "image"),
-        ("download", "다운로드", format!("{shared}/Download"), "download"),
-        ("documents", "문서", format!("{shared}/Documents"), "document"),
-        ("movies", "동영상", format!("{shared}/Movies"), "video"),
-        ("music", "음악", format!("{shared}/Music"), "audio"),
+        ("home", "Termux 홈", home.clone(), "home"),
+        ("shared", "내부 저장소", shared.clone(), "storage"),
     ];
 
     let places: Vec<Place> = candidates
         .into_iter()
         .filter(|(_, _, path, _)| config::inside_roots(Path::new(path), &config.roots))
-        .filter(|(_, _, path, _)| Path::new(path).is_dir())
         .map(|(name, label, path, icon)| Place {
             name,
             label,
-            exists: Path::new(&path).exists(),
+            exists: Path::new(&path).is_dir(),
             path,
             icon,
         })
         .collect();
 
-    Response::ok(json!({ "places": places, "home": home }))
+    Response::ok(json!({
+        "places": places,
+        "home": home,
+        "icons": crate::pins::ICONS,
+    }))
 }
 
 fn is_writable(path: &Path) -> bool {
@@ -336,7 +337,14 @@ fn list_response(config: &Config, req: &Request) -> Response {
 
     sort_entries(&mut entries, sort);
 
-    let parent = dir.parent().map(uri);
+    // The parent is only offered when it is inside the roots. `/data/data/com.termux` has a
+    // parent - `/data/data` - that this process cannot read at all, and Android will not grant
+    // it: the directory is execute-only for the app's own uid. Reporting it would draw a
+    // breadcrumb chip that answers 403, so the chain simply stops at the outermost root.
+    let parent = dir
+        .parent()
+        .filter(|p| config::inside_roots(p, &config.roots))
+        .map(uri);
     let counts = entries.iter().fold((0, 0), |(d, f), e| {
         if e.kind == "dir" {
             (d + 1, f)
@@ -466,6 +474,21 @@ fn body_json(req: &Request) -> Result<serde_json::Value, Response> {
         .map_err(|e| Response::bad_request(&format!("본문이 JSON 이 아닙니다: {e}")))
 }
 
+/// The one gate every mutating request goes through: read first, then write.
+///
+/// A path is allowed for reading anywhere inside the roots (so the breadcrumb can walk up to
+/// the Termux data directory), but writes are limited to the user's own trees.
+fn writable(config: &Config, path: &Path) -> Result<(), Response> {
+    let ok = config::inside_roots(path, &config.writable_roots);
+    if ok {
+        return Ok(());
+    }
+    Err(Response::forbidden(&format!(
+        "{} 은(는) 읽기 전용입니다",
+        path.display()
+    )))
+}
+
 fn path_from(body: &serde_json::Value, key: &str, config: &Config, req: Option<&Request>) -> Result<PathBuf, Response> {
     if let Some(value) = body.get(key).and_then(|v| v.as_str()) {
         let path = config::normalize(value, &config.home);
@@ -474,6 +497,11 @@ fn path_from(body: &serde_json::Value, key: &str, config: &Config, req: Option<&
                 "{} 은(는) 허용된 범위 밖입니다",
                 path.display()
             )));
+        }
+        if matches!(key, "dest") {
+            // The destination is where something will be written, so it gets the write check
+            // here; the source is only read.
+            writable(config, &path)?;
         }
         return Ok(path);
     }
@@ -542,6 +570,9 @@ fn mkdir_response(config: &Config, req: &Request) -> Response {
     if let Err(r) = validate_name(&name) {
         return r;
     }
+    if let Err(r) = writable(config, &parent) {
+        return r;
+    }
     let target = parent.join(&name);
     if target.exists() {
         return Response::error(409, "exists", "같은 이름이 이미 있습니다");
@@ -577,6 +608,9 @@ fn write_response(config: &Config, req: &Request) -> Response {
     };
     if bytes.len() > MAX_BODY_BYTES {
         return Response::error(413, "too_large", "파일이 너무 큽니다");
+    }
+    if let Err(r) = writable(config, &target) {
+        return r;
     }
     if target.exists() && !overwrite {
         return Response::error(409, "exists", "이미 있습니다. 덮어쓰려면 overwrite=true");
@@ -615,6 +649,9 @@ fn rename_response(config: &Config, req: &Request) -> Response {
         Some(p) => p.to_path_buf(),
         None => return Response::bad_request("루트는 이름을 바꿀 수 없습니다"),
     };
+    if let Err(r) = writable(config, &source) {
+        return r;
+    }
     let target = parent.join(&name);
     if target == source {
         return Response::ok(json!({ "path": json_path(&source) }));
@@ -764,6 +801,10 @@ fn delete_response(config: &Config, req: &Request) -> Response {
         // Deleting a root itself would leave the app with no place to stand.
         if config.roots.iter().any(|r| r == &path) {
             failed.push(json!({ "path": raw, "error": "루트는 지울 수 없습니다" }));
+            continue;
+        }
+        if !config::inside_roots(&path, &config.writable_roots) {
+            failed.push(json!({ "path": raw, "error": "읽기 전용입니다" }));
             continue;
         }
         match remove_path(&path) {

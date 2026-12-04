@@ -93,6 +93,18 @@ final class Api {
         final List<Entry> entries = new ArrayList<>();
     }
 
+    static final class Pin {
+        long id;
+        String path;
+        String label;
+        String icon;
+
+        String display() {
+            return label == null || label.isEmpty()
+                    ? Fmt.baseName(path) : label;
+        }
+    }
+
     static final class Place {
         String name;
         String label;
@@ -150,6 +162,50 @@ final class Api {
             out.add(place);
         }
         return out;
+    }
+
+    List<Pin> pins() throws IOException {
+        JSONObject o = get("/api/pins");
+        List<Pin> out = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("pins");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject r = arr.optJSONObject(i);
+            Pin pin = new Pin();
+            pin.id = r.optLong("id");
+            pin.path = r.optString("path");
+            pin.label = r.optString("label");
+            pin.icon = r.optString("icon", "folder");
+            out.add(pin);
+        }
+        return out;
+    }
+
+    long addPin(String path) throws IOException {
+        JSONObject o = post("/api/pins", obj("path", path));
+        return o.optLong("id");
+    }
+
+    void updatePin(long id, String label, String icon) throws IOException {
+        JSONObject body = obj("id", id);
+        if (label != null) {
+            body = obj("id", id, "label", label, "icon", icon);
+        }
+        post("/api/pins", body);
+    }
+
+    void removePin(long id) throws IOException {
+        // The id goes in the query string: a DELETE with a body is legal HTTP but
+        // HttpURLConnection refuses to send one, and the daemon reads `?id=` just as well.
+        HttpURLConnection conn = open("DELETE", "/api/pins", "id", String.valueOf(id));
+        try {
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                throw errorFor(conn, code);
+            }
+            body(conn);
+        } finally {
+            conn.disconnect();
+        }
     }
 
     List<Root> roots() throws IOException {

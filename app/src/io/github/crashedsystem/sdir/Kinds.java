@@ -118,6 +118,32 @@ final class Kinds {
         }
     }
 
+    /** A pinned folder's icon, keyed by the name the pin stores. */
+    static int iconForPin(String icon) {
+        switch (icon == null ? "" : icon) {
+            case "star":
+                return R.drawable.ic_pin;
+            case "home":
+                return R.drawable.ic_place_home;
+            case "image":
+                return R.drawable.ic_place_image;
+            case "video":
+                return R.drawable.ic_place_video;
+            case "audio":
+                return R.drawable.ic_place_audio;
+            case "code":
+                return R.drawable.ic_file_code;
+            case "document":
+                return R.drawable.ic_place_document;
+            case "download":
+                return R.drawable.ic_place_download;
+            case "storage":
+                return R.drawable.ic_place_storage;
+            default:
+                return R.drawable.ic_folder_blue;
+        }
+    }
+
     /** The sidebar's icons, keyed by the daemon's `icon` name. */
     static int iconForPlace(String name) {
         switch (name == null ? "" : name) {

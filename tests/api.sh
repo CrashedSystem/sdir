@@ -42,7 +42,12 @@ check "토큰 있으면 200" "200" "$resp"
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=/data/data/com.other")
 check "허용 범위 밖은 403" "403" "$resp"
 
-resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=~/../../etc")
+# The old spelling of this test used ~/../../etc, which is now a real directory inside the
+# widened roots and so proved nothing. /etc is outside every root and always will be.
+resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=/etc")
+check "/etc 는 범위 밖이라 403" "403" "$resp"
+
+resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=$HOME/../../../system")
 check "../../ 탈출은 403" "403" "$resp"
 
 resp=$(curl -s "${auth[@]}" "$BASE/api/list?path=~" | jq -r '.entries | length > 0')
@@ -125,11 +130,66 @@ resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "${json[@]}" -X POST 
   -d "{\"path\":\"$HOME\"}")
 check "루트 자체는 지울 수 없다" "403" "$resp"
 
-resp=$(curl -s "${auth[@]}" -o /dev/null -w '%{http_code}' "$BASE/api/stat?path=$SCRATCH/../..")
+resp=$(curl -s "${auth[@]}" -o /dev/null -w '%{http_code}' "$BASE/api/stat?path=$HOME/../../..")
 check "stat 탈출 시도는 403" "403" "$resp"
 
 resp=$(curl -s "$BASE/api/list?path=~&token=$TOKEN" | jq -r '.path')
 check "쿼리 토큰도 받는다" "$HOME" "$resp"
+
+# The Termux data directory is readable so the breadcrumb can walk up to it, and read-only
+# so a stray tap cannot remove the package's files.
+resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/list?path=/data/data/com.termux")
+check "com.termux 는 읽을 수 있다" "200" "$resp"
+
+resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/mkdir" \
+  -d '{"path":"/data/data/com.termux","name":"should-not-exist"}' | jq -r .error)
+check "com.termux 에는 만들 수 없다" "forbidden" "$resp"
+
+resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/delete" \
+  -d '{"path":"/data/data/com.termux/files/usr"}' | jq -r '.failed[0].error')
+check "com.termux 는 지울 수 없다" "읽기 전용입니다" "$resp"
+
+# Pins: the sidebar's second section. A pin is a path plus an icon, stored in the daemon so it
+# survives a reinstall and so another client could read it.
+# Count only this script's pin: a real install has pins of its own, and a test that assumes an
+# empty list fails on the machine it is most useful on.
+curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/pins" \
+  -d "{\"path\":\"$SCRATCH\"}" >/dev/null
+resp=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '[.pins[]|select(.path==$p)]|length')
+check "핀을 추가하면 목록에 들어간다" "1" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '.pins[]|select(.path==$p)|.path')
+check "핀 경로가 저장된다" "$SCRATCH" "$resp"
+
+resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "${json[@]}" -X POST "$BASE/api/pins" \
+  -d "{\"path\":\"$SCRATCH\"}")
+check "같은 폴더를 두 번 고정하면 409" "409" "$resp"
+
+PIN_ID=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '.pins[]|select(.path==$p)|.id')
+resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/pins" \
+  -d "{\"id\":$PIN_ID,\"label\":\"내 핀\",\"icon\":\"star\"}" | jq -r .id)
+check "핀의 이름·아이콘을 바꾼다" "$PIN_ID" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '.pins[]|select(.path==$p)|.icon')
+check "아이콘이 저장된다" "star" "$resp"
+
+resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/pins" \
+  -d '{"path":"/etc"}' | jq -r .error)
+check "범위 밖 폴더는 고정할 수 없다" "forbidden" "$resp"
+
+resp=$(curl -s "${auth[@]}" "${json[@]}" -X POST "$BASE/api/pins" \
+  -d "{\"path\":\"$SCRATCH/note.txt\"}" | jq -r .error)
+check "파일은 고정할 수 없다" "bad_request" "$resp"
+
+curl -s -X DELETE "${auth[@]}" "$BASE/api/pins?id=$PIN_ID" >/dev/null
+resp=$(curl -s "${auth[@]}" "$BASE/api/pins" | jq -r --arg p "$SCRATCH" '[.pins[]|select(.path==$p)]|length')
+check "핀을 해제하면 사라진다" "0" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/places" | jq -r '.places | length')
+check "사이드바 고정 장소는 둘" "2" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/places" | jq -r '.places[0].name')
+check "첫 장소는 Termux 홈" "home" "$resp"
 
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/nothing-here")
 check "없는 경로는 404" "404" "$resp"
