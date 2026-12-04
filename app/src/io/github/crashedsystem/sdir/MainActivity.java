@@ -458,12 +458,17 @@ public final class MainActivity extends Activity {
             showArchive(entry);
             return;
         }
-        if ("none".equals(entry.preview)) {
-            showInfo(entry);
-            return;
-        }
-        // Markdown opens as a document; the editor is one tap away from there. Opening a
-        // README in a text editor is what makes a phone useless for reading documentation.
+        // What this app does with a file, in order of how much it belongs here:
+        //
+        //   text/code  -> the editor, because that is a file operation (read, fix, save)
+        //   markdown   -> the reader, because Android has no app that renders it
+        //   archive    -> extract, which is the whole point of an archive on a phone
+        //   everything else -> the app that owns the format
+        //
+        // Images, video, audio and PDF are deliberately not previewed here. A file manager
+        // that grows a viewer grows a bad viewer: codecs, seeking, background playback and
+        // transport controls are each somebody's full-time product, and the phone already has
+        // them installed. Handing off is the smaller, better answer.
         if ("markdown".equals(entry.preview)) {
             openMarkdown(entry);
             return;
@@ -472,14 +477,42 @@ public final class MainActivity extends Activity {
             openEditor(entry);
             return;
         }
-        Intent intent = new Intent(this, PreviewActivity.class);
-        intent.putExtra(PreviewActivity.EXTRA_PATH, entry.path);
-        intent.putExtra(PreviewActivity.EXTRA_NAME, entry.name);
-        intent.putExtra(PreviewActivity.EXTRA_KIND, entry.preview);
-        intent.putExtra(PreviewActivity.EXTRA_SIZE, entry.size);
-        intent.putExtra(PreviewActivity.EXTRA_PORT, prefs.port());
-        intent.putExtra(PreviewActivity.EXTRA_TOKEN, prefs.token());
-        startActivity(intent);
+        if ("none".equals(entry.preview)) {
+            showInfo(entry);
+            return;
+        }
+        openExternally(entry);
+    }
+
+    /**
+     * Hand a file to whichever app registered for its type.
+     *
+     * <p>The daemon's files are in Termux's home, which this app cannot expose as a path, so
+     * the file is streamed into the cache and shared as {@code content://}. Streaming matters:
+     * an earlier version read the whole file into a byte array, which is why a 194 MB APK
+     * failed with "파일을 읽을 수 없습니다" instead of opening.
+     */
+    private void openExternally(Api.Entry entry) {
+        spinner.setVisibility(View.VISIBLE);
+        Io.read(() -> api.stageForShare(entry.path), file -> {
+            spinner.setVisibility(View.GONE);
+            String mime = entry.mime == null || entry.mime.isEmpty()
+                    ? api.mimeFor(entry.path) : entry.mime;
+            android.net.Uri uri = ShareProvider.uriFor(file);
+            Intent intent = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(uri, mime)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            try {
+                startActivity(Intent.createChooser(intent, entry.name));
+            } catch (android.content.ActivityNotFoundException e) {
+                // "No app" is a real answer, not an error: an obscure extension has no owner on
+                // a fresh phone, and saying so is better than a chooser with nothing in it.
+                showInfo(entry);
+            }
+        }, error -> {
+            spinner.setVisibility(View.GONE);
+            showError("파일을 넘길 수 없습니다", error);
+        });
     }
 
     /** Open `path` directly when it is a file; otherwise list it. */
@@ -538,49 +571,6 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("닫기", null)
                 .setNeutralButton("앱으로 열기", (d, w) -> openExternally(entry));
         b.show();
-    }
-
-    /**
-     * Write the file into this app's cache and hand that to the system.
-     *
-     * <p>The daemon's files live in Termux's home, which this app cannot read as a path. A
-     * content:// URI backed by a copy in getCacheDir() is the supported way to pass a file to
-     * another app, and for an APK it is the only way: the installer rejects file:// from
-     * targetSdk 24 upward.
-     */
-    private void openExternally(Api.Entry entry) {
-        if (entry.size > 256L * 1024 * 1024) {
-            toast("파일이 너무 큽니다 (256 MB 초과)");
-            return;
-        }
-        spinner.setVisibility(View.VISIBLE);
-        Io.read(() -> api.read(entry.path, 256L * 1024 * 1024), bytes -> {
-            spinner.setVisibility(View.GONE);
-            try {
-                java.io.File cache = new java.io.File(getCacheDir(), "share");
-                if (!cache.exists() && !cache.mkdirs()) {
-                    toast("임시 폴더를 만들 수 없습니다");
-                    return;
-                }
-                java.io.File out = new java.io.File(cache, Fmt.baseName(entry.path));
-                try (java.io.FileOutputStream stream = new java.io.FileOutputStream(out)) {
-                    stream.write(bytes);
-                }
-                android.net.Uri uri = ShareProvider.uriFor(out);
-                Intent intent = new Intent(Intent.ACTION_VIEW)
-                        .setDataAndType(uri, entry.mime == null || entry.mime.isEmpty()
-                                ? "*/*" : entry.mime)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                startActivity(Intent.createChooser(intent, entry.name));
-            } catch (android.content.ActivityNotFoundException e) {
-                toast("이 형식을 열 앱이 없습니다");
-            } catch (Exception e) {
-                toast("열 수 없습니다: " + e.getMessage());
-            }
-        }, error -> {
-            spinner.setVisibility(View.GONE);
-            toast("파일을 읽을 수 없습니다: " + error.getMessage());
-        });
     }
 
     /** Ask the daemon to unpack beside the archive, then show the new folder. */
@@ -647,51 +637,69 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ menu
 
+    /**
+     * The actions menu, as a bottom sheet.
+     *
+     * <p>Which rows are shown, and in what order, is the difference between a menu that is
+     * useful and one that is a dump of every method the class has: the selected-item actions
+     * only appear when something is selected, and the folder actions only when nothing is.
+     */
     private void showMenu(View anchor) {
         if (api == null) {
             showSetup(bridge.read().detail);
             return;
         }
-        boolean gridMode = tilesVisible();
-        int selected = gridMode ? activeTiles().selectedCount() : adapter.selectedCount();
-
-        PopupMenu menu = new PopupMenu(this, anchor);
-        android.view.Menu m = menu.getMenu();
+        boolean tiles = tilesVisible();
+        int selected = tiles ? activeTiles().selectedCount() : adapter.selectedCount();
 
         if (selected > 0) {
-            m.add(0, 1, 0, "이동…");
-            m.add(0, 2, 1, "이름 변경…");
+            Sheet.Builder sheet = new Sheet.Builder(this)
+                    .title(selected + "개 선택")
+                    .subtitle(selected == 1
+                            ? Fmt.baseName(selectedPaths().get(0))
+                            : "여러 항목에 한 번에 적용됩니다")
+                    .item("move", "이동", "다른 폴더로 옮기기", R.drawable.ic_folder_blue)
+                    .item("rename", "이름 변경", null, R.drawable.ic_file_text);
             if (selected == 1) {
-                m.add(0, 5, 2, "편집");
+                sheet.item("edit", "편집", "텍스트로 열기", R.drawable.ic_file_code);
             }
-            m.add(0, 3, 3, "삭제");
-            m.add(0, 4, 4, "선택 해제");
-        } else {
-            m.add(0, 10, 0, "새 폴더");
-            m.add(0, 11, 1, "새 파일");
-            m.add(0, 12, 2, "정렬: " + sortLabel(prefs.sort()));
-            m.add(0, 13, 3, prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기");
-            m.add(0, 14, 4, "새로고침");
-            m.add(0, 16, 5, "연결 상태");
+            sheet.danger("delete", "삭제", R.drawable.ic_delete)
+                    .item("clear", "선택 해제", null, R.drawable.ic_view_list);
+            sheet.show(id -> {
+                switch (id) {
+                    case "move": promptMove(); break;
+                    case "rename": promptRename(); break;
+                    case "edit": promptEditSelected(); break;
+                    case "delete": confirmDelete(); break;
+                    case "clear": clearSelection(); break;
+                    default: break;
+                }
+            });
+            return;
         }
 
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1: promptMove(); return true;
-                case 2: promptRename(); return true;
-                case 3: confirmDelete(); return true;
-                case 4: clearSelection(); return true;
-                case 5: promptEditSelected(); return true;
-                case 10: promptNewFolder(); return true;
-                case 11: promptNewFile(); return true;
-                case 12: cycleSort(); return true;
-                case 13: prefs.hidden(!prefs.hidden()); load(currentPath); return true;
-                case 14: load(currentPath, true); return true;
-                case 16: showConnection(); return true;
-                default: return false;
-            }
-        });
-        menu.show();
+        int count = adapter.items().size();
+        new Sheet.Builder(this)
+                .title(Fmt.baseName(currentPath).isEmpty() ? "sickdir" : Fmt.baseName(currentPath))
+                .subtitle(Fmt.count(count, 0).isEmpty() ? null : count + "개 항목")
+                .item("mkdir", "새 폴더", R.drawable.ic_folder_blue)
+                .item("mkfile", "새 파일", R.drawable.ic_file_text)
+                .item("sort", "정렬", sortLabel(prefs.sort()) + " 순", R.drawable.ic_sort)
+                .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
+                        null, R.drawable.ic_eye)
+                .item("refresh", "새로고침", null, R.drawable.ic_refresh)
+                .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
+                .show(id -> {
+                    switch (id) {
+                        case "mkdir": promptNewFolder(); break;
+                        case "mkfile": promptNewFile(); break;
+                        case "sort": cycleSort(); break;
+                        case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
+                        case "refresh": load(currentPath, true); break;
+                        case "conn": showConnection(); break;
+                        default: break;
+                    }
+                });
     }
 
     private void clearSelection() {
@@ -1059,7 +1067,7 @@ public final class MainActivity extends Activity {
         TokenBridge.Result result = bridge.read();
         if (result.found && bridge.changedSinceLastSeen(result.token)) {
             prefs.token(result.token);
-            api = new Api(prefs.port(), result.token);
+            api = new Api(prefs.port(), result.token, getCacheDir());
             thumbs = new Thumbs(prefs.port(), result.token);
             load(currentPath, true);
         }
@@ -1072,14 +1080,14 @@ public final class MainActivity extends Activity {
         if (result.found) {
             if (bridge.changedSinceLastSeen(result.token) || !result.token.equals(prefs.token())) {
                 prefs.token(result.token);
-                api = new Api(prefs.port(), result.token);
+                api = new Api(prefs.port(), result.token, getCacheDir());
                 return true;
             }
-            api = new Api(prefs.port(), prefs.token());
+            api = new Api(prefs.port(), prefs.token(), getCacheDir());
             return true;
         }
         if (prefs.hasToken()) {
-            api = new Api(prefs.port(), prefs.token());
+            api = new Api(prefs.port(), prefs.token(), getCacheDir());
             Io.read(() -> Boot.requestStart(prefs.port(), prefs.token()), up -> {
                 if (up) {
                     load(currentPath);
@@ -1138,7 +1146,7 @@ public final class MainActivity extends Activity {
                 .setView(input)
                 .setPositiveButton("연결", (d, w) -> {
                     prefs.token(input.getText().toString().trim());
-                    api = new Api(prefs.port(), prefs.token());
+                    api = new Api(prefs.port(), prefs.token(), getCacheDir());
                     thumbs = new Thumbs(prefs.port(), prefs.token());
                     empty.setVisibility(View.GONE);
                     load(currentPath);

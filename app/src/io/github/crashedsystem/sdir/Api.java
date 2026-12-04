@@ -28,10 +28,18 @@ final class Api {
 
     private final int port;
     private final String token;
+    /** Where staged files go. Set by the activity that created this client. */
+    java.io.File cacheDir;
 
     Api(int port, String token) {
         this.port = port;
         this.token = token;
+    }
+
+    Api(int port, String token, java.io.File cacheDir) {
+        this.port = port;
+        this.token = token;
+        this.cacheDir = cacheDir;
     }
 
     int port() {
@@ -188,7 +196,68 @@ final class Api {
         return out;
     }
 
-    /** Raw bytes of a whole file. Used by the preview screen for images under a size cap. */
+    /**
+     * Copy a file from the daemon into `target`, streaming.
+     *
+     * <p>The streaming is the point. `read()` holds the whole file in a byte array, which is
+     * fine for a 2 MB photo and fatal for a 194 MB APK: the app heap is a fraction of the file
+     * size, so the allocation fails and the user sees "파일을 읽을 수 없습니다" with no clue
+     * that the problem is size. This path uses a fixed buffer and hands the bytes to a file.
+     *
+     * @return the number of bytes written
+     */
+    long download(String path, java.io.File target) throws IOException {
+        HttpURLConnection conn = open("GET", "/api/read", "path", path);
+        try {
+            int code = conn.getResponseCode();
+            if (code >= 400) {
+                throw errorFor(conn, code);
+            }
+            if (target.getParentFile() != null) {
+                target.getParentFile().mkdirs();
+            }
+            long total = 0;
+            try (InputStream in = conn.getInputStream();
+                 java.io.OutputStream out = new java.io.FileOutputStream(target)) {
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+            }
+            return total;
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /**
+     * Copy a daemon file into the share cache and return the staged file.
+     *
+     * <p>Other apps can only be handed a {@code content://} URI from a directory this app
+     * owns, so the file is materialised in the cache first. Streaming, for the same reason as
+     * {@link #download}: a 194 MB APK must not pass through the heap.
+     */
+    java.io.File stageForShare(String path) throws IOException {
+        java.io.File dir = new java.io.File(cacheDir, "share");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new IOException("임시 폴더를 만들 수 없습니다");
+        }
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        java.io.File out = new java.io.File(dir, name);
+        download(path, out);
+        return out;
+    }
+
+    /** The MIME type of a path, for choosing which app to open it with. */
+    String mimeFor(String path) {
+        int dot = path.lastIndexOf('.');
+        String ext = dot >= 0 ? path.substring(dot + 1).toLowerCase() : "";
+        return mimeForExtension(ext);
+    }
+
+    /** Raw bytes of a whole file, for the one case that needs them: decoding an image. */
     byte[] read(String path, long maxBytes) throws IOException {
         HttpURLConnection conn = open("GET", "/api/read", "path", path);
         try {

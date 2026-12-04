@@ -48,7 +48,7 @@ public final class MarkdownActivity extends Activity {
         path = intent.getStringExtra(EXTRA_PATH);
         name = intent.getStringExtra(EXTRA_NAME);
         api = new Api(intent.getIntExtra(EXTRA_PORT, Api.DEFAULT_PORT),
-                intent.getStringExtra(EXTRA_TOKEN));
+                intent.getStringExtra(EXTRA_TOKEN), getCacheDir());
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);

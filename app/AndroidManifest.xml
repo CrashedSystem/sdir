@@ -57,9 +57,5 @@
             android:configChanges="orientation|screenSize|screenLayout|density"
             android:windowSoftInputMode="adjustResize" />
 
-        <activity
-            android:name="io.github.crashedsystem.sdir.PreviewActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|density" />
     </application>
 </manifest>
