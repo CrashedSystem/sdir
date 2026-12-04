@@ -249,40 +249,53 @@ fn stop(config: &Config) -> i32 {
 }
 
 /// Find the daemon by scanning /proc, for the case where the pidfile is gone but the process
-/// is not. Matches the binary name and the state directory, so two installs on different ports
-/// do not stop each other.
+/// is not.
+///
+/// Matching on "a process called sickdird" is not enough: two installs (a released binary on
+/// 8792, a working copy on 8891) are both sickdird, and stopping one must not stop the other.
+/// The state directory is what tells them apart, so that is the key. `/proc/net/tcp` would be
+/// a more direct answer but Android denies it to app uids (EACCES), which is only discoverable
+/// by trying - so this does not depend on it.
 fn find_daemon_pid(config: &Config) -> Option<u32> {
-    let entries = fs::read_dir("/proc").ok()?;
-    let rundir = config.rundir.to_string_lossy().into_owned();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let pid: u32 = match name.to_string_lossy().parse() {
+    let want_rundir = config.rundir.to_string_lossy().into_owned();
+    let want_port = format!("SICKDIR_PORT={}", config.port);
+    let mut candidates: Vec<u32> = Vec::new();
+
+    for entry in fs::read_dir("/proc").ok()?.flatten() {
+        let pid: u32 = match entry.file_name().to_string_lossy().parse() {
             Ok(v) => v,
             Err(_) => continue,
         };
-        if pid == std::process::id() {
+        if pid == std::process::id() || !pid_is_ours(pid) {
             continue;
         }
-        if !pid_is_ours(pid) {
-            continue;
-        }
-        // Prefer the process whose environment names this state directory. SICKDIR_RUNDIR is
-        // not exported into the child by default, so fall back to the port when it is absent.
+        // The daemon re-execs with SICKDIR_RUNDIR and SICKDIR_PORT in its environment, so a
+        // process that names both is unambiguously ours. This is a stronger signal than the
+        // cmdline, which is just "sickdird start" for every instance.
         if let Ok(environ) = fs::read(format!("/proc/{pid}/environ")) {
-            let text = environ.split(|b| *b == 0).filter_map(|s| std::str::from_utf8(s).ok());
-            for var in text {
-                if var == format!("SICKDIR_RUNDIR={rundir}") {
-                    return Some(pid);
+            let mut rundir_match = false;
+            let mut port_match = false;
+            for var in environ.split(|b| *b == 0).filter_map(|s| std::str::from_utf8(s).ok()) {
+                if var == format!("SICKDIR_RUNDIR={want_rundir}") {
+                    rundir_match = true;
+                }
+                if var == want_port {
+                    port_match = true;
                 }
             }
-        }
-        if let Ok(cmdline) = fs::read(format!("/proc/{pid}/cmdline")) {
-            let text = String::from_utf8_lossy(&cmdline);
-            if text.contains(&config.port.to_string()) || !text.contains("--detach") {
-                // The daemon's own cmdline is "sickdird start"; the port is in its state.
+            if rundir_match && port_match {
                 return Some(pid);
             }
+            if rundir_match || port_match {
+                candidates.push(pid);
+            }
         }
+    }
+
+    // Only one candidate, and it is a sickdird: good enough when the environment cannot be
+    // read (a process started before this fix, or an older binary).
+    if candidates.len() == 1 {
+        return candidates.pop();
     }
     None
 }
