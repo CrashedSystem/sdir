@@ -89,6 +89,7 @@ public final class MainActivity extends Activity {
         statusRight = findViewById(R.id.statusRight);
         crumbs = findViewById(R.id.crumbs);
         placeList = findViewById(R.id.placeList);
+        findViewById(R.id.drawerSettings).setOnClickListener(v -> showSettings());
         drawerPanel = findViewById(R.id.drawerPanel);
         scratch = findViewById(R.id.scratch);
         btnView = findViewById(R.id.btnView);
@@ -125,7 +126,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.btnSearch).setOnClickListener(v -> promptSearch());
         btnView.setOnClickListener(v -> toggleLayout());
 
-        currentPath = prefs.lastPath();
+        currentPath = initialPath();
         String requested = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_START_PATH);
         if (requested != null && !requested.isEmpty()) {
             currentPath = requested;
@@ -141,6 +142,26 @@ public final class MainActivity extends Activity {
         }
         trail.push(currentPath);
         load(currentPath);
+    }
+
+    /**
+     * The folder to open on launch.
+     *
+     * <p>An explicit path from `sdir` wins (handled by the caller); otherwise the setting
+     * decides. The default is the Termux home rather than "wherever I was last", because a
+     * file manager that reopens in a random deep folder is disorienting, and the case where
+     * returning to the last folder is useful is exactly the case `sdir` already covers.
+     */
+    private String initialPath() {
+        switch (prefs.startMode()) {
+            case LAST:
+                return prefs.lastPath();
+            case SHARED:
+                return "/storage/emulated/0";
+            case HOME:
+            default:
+                return "~";
+        }
     }
 
     // ------------------------------------------------------------------ drawer
@@ -173,6 +194,35 @@ public final class MainActivity extends Activity {
                     scratch.setVisibility(View.GONE);
                 })
                 .start();
+    }
+
+    /**
+     * Settings, as a sheet. Three rows is not worth a screen with its own activity, and a
+     * preference that lives behind a gear icon on a second screen is a preference nobody finds.
+     */
+    private void showSettings() {
+        closeDrawer();
+        new Sheet.Builder(this)
+                .title("설정")
+                .subtitle("시작 폴더: " + prefs.startMode().label)
+                .item("home", "Termux 홈", "권장",
+                        prefs.startMode() == Prefs.StartMode.HOME
+                                ? R.drawable.ic_check : R.drawable.ic_place_home)
+                .item("last", "마지막 폴더", null,
+                        prefs.startMode() == Prefs.StartMode.LAST
+                                ? R.drawable.ic_check : R.drawable.ic_history)
+                .item("shared", "내부 저장소", "/storage/emulated/0",
+                        prefs.startMode() == Prefs.StartMode.SHARED
+                                ? R.drawable.ic_check : R.drawable.ic_place_storage)
+                .show(id -> {
+                    switch (id) {
+                        case "home": prefs.startMode(Prefs.StartMode.HOME); break;
+                        case "last": prefs.startMode(Prefs.StartMode.LAST); break;
+                        case "shared": prefs.startMode(Prefs.StartMode.SHARED); break;
+                        default: return;
+                    }
+                    toast("시작 폴더: " + prefs.startMode().label);
+                });
     }
 
     private void loadPlaces() {
@@ -503,7 +553,12 @@ public final class MainActivity extends Activity {
                     .setDataAndType(uri, mime)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             try {
-                startActivity(Intent.createChooser(intent, entry.name));
+                // NOT createChooser: a chooser forces the picker every single time and
+                // deliberately opts out of Android's "always use this app" memory. A plain
+                // ACTION_VIEW lets the system resolve the default, which is what a file
+                // manager should do - the second tap on the same kind of file must not ask
+                // again.
+                startActivity(intent);
             } catch (android.content.ActivityNotFoundException e) {
                 // "No app" is a real answer, not an error: an obscure extension has no owner on
                 // a fresh phone, and saying so is better than a chooser with nothing in it.

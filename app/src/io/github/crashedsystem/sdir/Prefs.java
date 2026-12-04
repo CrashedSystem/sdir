@@ -13,6 +13,7 @@ final class Prefs {
     private static final String KEY_SORT = "sort";
     private static final String KEY_HIDDEN = "hidden";
     private static final String KEY_LAST_PATH = "last_path";
+    private static final String KEY_START = "start_mode";
     private static final String KEY_VIEW = "view_mode";
     private static final String KEY_INTRO_DONE = "intro_done";
 
@@ -65,6 +66,49 @@ final class Prefs {
 
     void lastPath(String value) {
         prefs.edit().putString(KEY_LAST_PATH, value).apply();
+    }
+
+    /**
+     * Where the app opens.
+     *
+     * <p>Not "where I was last": reopening a file manager in whatever folder you happened to
+     * leave it is surprising, and the one time it matters - coming back to a project - is
+     * covered by the `sdir` command, which passes a path explicitly. The default is the Termux
+     * home, because that is the tree this app exists for; the internal storage is one tap away
+     * in the drawer.
+     */
+    enum StartMode {
+        /** Termux's home directory. The default. */
+        HOME("Termux 홈"),
+        /** Last folder visited. */
+        LAST("마지막 폴더"),
+        /** Shared storage. */
+        SHARED("내부 저장소");
+
+        final String label;
+
+        StartMode(String label) {
+            this.label = label;
+        }
+
+        static StartMode fromName(String name) {
+            if (name != null) {
+                for (StartMode mode : values()) {
+                    if (mode.name().equals(name)) {
+                        return mode;
+                    }
+                }
+            }
+            return HOME;
+        }
+    }
+
+    StartMode startMode() {
+        return StartMode.fromName(prefs.getString(KEY_START, null));
+    }
+
+    void startMode(StartMode mode) {
+        prefs.edit().putString(KEY_START, (mode == null ? StartMode.HOME : mode).name()).apply();
     }
 
     /** LIST, ICONS, or THUMBS. Stored by name so reordering the enum cannot change settings. */
