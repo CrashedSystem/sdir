@@ -94,11 +94,20 @@ final class EntryAdapter extends BaseAdapter {
 
     @Override
     public Object getItem(int position) {
+        if (position < 0 || position >= items.size()) {
+            return null;
+        }
         return items.get(position);
     }
 
     @Override
     public long getItemId(int position) {
+        // AbsListView asks for an id before it has checked the count, so a position past the
+        // end is a normal call rather than a caller error. Returning NO_ID keeps that from
+        // turning into a crash on an empty folder.
+        if (position < 0 || position >= items.size()) {
+            return android.widget.AdapterView.INVALID_ROW_ID;
+        }
         return items.get(position).path.hashCode();
     }
 

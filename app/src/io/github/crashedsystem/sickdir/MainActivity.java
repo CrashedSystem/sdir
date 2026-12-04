@@ -32,6 +32,9 @@ import java.util.List;
  */
 public final class MainActivity extends Activity {
 
+    /** Optional start path, so another app (or a test) can open a specific folder. */
+    static final String EXTRA_START_PATH = "io.github.crashedsystem.sickdir.START_PATH";
+
     private Prefs prefs;
     private TokenBridge bridge;
     private Api api;
@@ -82,6 +85,10 @@ public final class MainActivity extends Activity {
         findViewById(R.id.fab).setOnClickListener(v -> promptNewFolder());
 
         currentPath = prefs.lastPath();
+        String requested = getIntent() == null ? null : getIntent().getStringExtra(EXTRA_START_PATH);
+        if (requested != null && !requested.isEmpty()) {
+            currentPath = requested;
+        }
         if (!ensureToken()) {
             return;
         }
@@ -215,7 +222,11 @@ public final class MainActivity extends Activity {
                     updateEmpty(listing.entries.isEmpty());
                     refreshSelectionUi();
                     list.setVisibility(View.VISIBLE);
-                    list.setSelection(0);
+                    // Only when there is a row to select: calling this on an empty list asks
+                    // AbsListView for item 0's id and it indexes the adapter unconditionally.
+                    if (!listing.entries.isEmpty()) {
+                        list.setSelection(0);
+                    }
                 },
                 error -> {
                     spinner.setVisibility(View.GONE);
