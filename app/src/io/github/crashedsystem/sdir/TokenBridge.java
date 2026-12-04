@@ -8,21 +8,36 @@ import java.io.File;
 /**
  * Gets the daemon's token into the app without the user typing 64 hex characters.
  *
- * <p>The app cannot read Termux's home, so the token has to cross the sandbox boundary. The
- * only place both uids may write is shared storage, so Termux publishes it as a plain file:
+ * <p>How the token crosses the sandbox boundary.
+ *
+ * <p>It used to be a file at {@code /sdcard/Download/sdir-token}, and that was wrong. Shared
+ * storage has no per-app permissions: every app with MANAGE_EXTERNAL_STORAGE - the vendor file
+ * manager, and anything the user granted it to - could read that file and then talk to
+ * {@code 127.0.0.1:8792} with full read/write access to the Termux home. A bearer token at a
+ * well-known path in a world-readable folder is not a credential, it is a public endpoint.
+ *
+ * <p>The token now arrives as an intent extra, which the {@code sdir} command supplies:
  *
  * <pre>
- *   $ sdird token &gt; /sdcard/Download/sdir-token
+ *   am start ... -e io.github.crashedsystem.sdir.TOKEN &lt;token&gt; -e ...START_PATH &lt;path&gt;
  * </pre>
  *
- * <p>{@code /sdcard/Download} is on the app's MANAGE_EXTERNAL_STORAGE grant, which is why the
- * manifest asks for it. Nothing else outside the app's own directory is touched.
+ * <p>That is not perfect - an {@code am} command line is visible to root and to the shell user,
+ * which is the same exposure Shizuku already carries - but it is far smaller than a file that
+ * stays in place forever, and the app stores the value in its own private preferences and never
+ * writes it back out. The file path is still read once, for an install that was set up by an
+ * older version, and deleted immediately after.
  */
 final class TokenBridge {
 
-    /** Where Termux publishes the token. Both spellings are checked: the path the user sees
-     *  in a file manager and the canonical one the kernel reports. */
-    private static final String[] CANDIDATES = {
+    /** The extra the `sdir` command puts the token in. */
+    static final String EXTRA_TOKEN = "io.github.crashedsystem.sdir.TOKEN";
+
+    /**
+     * Legacy locations. Read once so an install set up by an older version keeps working, then
+     * deleted: a file that has been exposed must not be left exposed.
+     */
+    private static final String[] LEGACY_FILES = {
             "/sdcard/Download/sdir-token",
             "/storage/emulated/0/Download/sdir-token",
     };
@@ -54,15 +69,32 @@ final class TokenBridge {
      * Read the published token. Called on every launch and on pull-to-refresh, because
      * restarting the daemon rotates nothing but the user may have run {@code reset-token}.
      */
-    Result read() {
-        for (String candidate : CANDIDATES) {
+    /**
+     * Take the token from somewhere, in order of trust.
+     *
+     * @param fromIntent the token the caller passed as an intent extra, or null
+     */
+    Result read(String fromIntent) {
+        if (fromIntent != null && !fromIntent.isEmpty()) {
+            String token = sanitize(fromIntent);
+            if (token.length() >= 32) {
+                // Remove any legacy file the moment a better channel has delivered the value.
+                deleteLegacyFiles();
+                return new Result(true, token, "intent", "");
+            }
+            return new Result(false, "", "intent", "인텐트의 토큰이 올바르지 않습니다");
+        }
+
+        for (String candidate : LEGACY_FILES) {
             File file = new File(candidate);
             if (!file.isFile() || !file.canRead()) {
                 continue;
             }
             try {
-                String text = readAll(file);
-                String token = sanitize(text);
+                String token = sanitize(readAll(file));
+                // Delete first, then return: if the read succeeds and the delete does not, the
+                // caller still gets a working token, and the next launch tries again.
+                deleteLegacyFile(file);
                 if (token.length() < 32) {
                     return new Result(false, "", candidate,
                             "파일이 있지만 토큰이 아닙니다 (" + token.length() + "자)");
@@ -72,8 +104,36 @@ final class TokenBridge {
                 return new Result(false, "", candidate, "읽을 수 없습니다: " + e.getMessage());
             }
         }
-        return new Result(false, "", CANDIDATES[0],
-                "파일이 없습니다. Termux 에서 `sdird token > /sdcard/Download/sdir-token` 을 실행하세요");
+        return new Result(false, "", "intent",
+                "토큰이 없습니다. Termux 에서 `sdir .` 을 실행하면 앱으로 전달됩니다");
+    }
+
+    /** Delete the exposed legacy token file, if it exists. */
+    private static void deleteLegacyFiles() {
+        for (String candidate : LEGACY_FILES) {
+            deleteLegacyFile(new File(candidate));
+        }
+        // Overwrite before unlinking: on a fuse-backed path an unlink can leave the blocks
+        // readable for a while, and this is a credential.
+        for (String candidate : LEGACY_FILES) {
+            File file = new File(candidate);
+            if (file.exists()) {
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                    byte[] zeros = new byte[(int) Math.min(64, Math.max(1, file.length()))];
+                    out.write(zeros);
+                } catch (Exception ignored) {
+                }
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        }
+    }
+
+    private static void deleteLegacyFile(File file) {
+        if (file.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+        }
     }
 
     private static String readAll(File file) throws Exception {

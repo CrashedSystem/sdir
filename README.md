@@ -43,7 +43,8 @@ sdir
 curl -fsSL https://raw.githubusercontent.com/CrashedSystem/sdir/master/termux-setup.sh | bash
 ```
 
-데몬 바이너리를 릴리스에서 받아 체크섬을 확인하고, `~/sdir/sdird` 에 설치하고, runit 서비스로 등록하고, 토큰을 `/sdcard/Download/sdir-token` 에 발행한다.
+데몬 바이너리를 릴리스에서 받아 체크섬을 확인하고, `~/sdir/sdird` 에 설치하고, runit
+서비스로 등록한다. 토큰은 **파일로 내보내지 않는다** — 아래 "토큰 전달" 참고.
 
 직접 빌드하려면:
 
@@ -68,7 +69,7 @@ adb install -r sdir.apk
 
 `pm install` 이 `/sdcard` 를 읽지 못한다. `system_server` 의 SELinux 도메인에서 fuse 마운트가 보이지 않기 때문이다. 그래서 `/data/local/tmp` 를 거친다.
 
-앱을 처음 열면 저장소 권한을 한 번 요청한다. 토큰은 그 뒤 자동으로 읽힌다.
+앱을 처음 열면 저장소 권한을 한 번 요청한다. 토큰은 `sdir` 명령이 인텐트로 전달한다.
 
 ### 3. `sdir` 명령
 
@@ -83,7 +84,7 @@ sdir --status        # 데몬 상태
 sdir --token         # 앱이 읽는 토큰
 ```
 
-`sdir` 은 데몬이 안 떠 있으면 먼저 띄우고, 토큰을 `/sdcard/Download` 에 갱신하고,
+`sdir` 은 데몬이 안 떠 있으면 먼저 띄우고,
 `am start ... -e START_PATH <경로>` 로 앱을 연다. 앱이 이미 떠 있으면 그 창의 폴더만
 바뀐다(`onNewIntent`, `-f 0x20000000` 로 인텐트를 전달해야 한다).
 
@@ -130,6 +131,48 @@ ln -sfn ~/projects/sdir/bin/sdir $PREFIX/bin/sdir
 ```
 
 `preview` 는 `dir` `image` `video` `audio` `text` `code` `archive` `pdf` `none` 중 하나다.
+
+## 토큰 전달 — 공용 폴더를 쓰지 않는다
+
+초기 구현은 토큰을 `/sdcard/Download/sdir-token` 에 썼다. **틀렸다.** 공용 저장소에는 앱별
+권한이 없어서, `MANAGE_EXTERNAL_STORAGE` 를 가진 앱이면 무엇이든(삼성 파일 매니저, 사용자가
+권한을 준 아무 앱) 그 파일을 읽고 `127.0.0.1:8792` 에 붙어 Termux 홈을 읽고 쓸 수 있었다.
+잘 알려진 경로에 놓인 bearer 토큰은 자격 증명이 아니라 공개 엔드포인트다.
+
+지금은 `sdir` 명령이 토큰을 **인텐트 extra** 로 넘긴다:
+
+```
+am start -n io.github.crashedsystem.sdir/.MainActivity \
+  -e io.github.crashedsystem.sdir.TOKEN <64자> \
+  -e io.github.crashedsystem.sdir.START_PATH <경로>
+```
+
+앱은 받은 값을 자기 `SharedPreferences` 에 저장하고 다시 밖으로 쓰지 않는다. 예전 파일이
+남아 있으면 읽은 즉시 0으로 덮고 지운다(`TokenBridge.deleteLegacyFiles`).
+
+**남는 한계:** `am` 명령줄은 root와 shell 사용자에게 보인다. Shizuku가 이미 갖는 노출과
+같은 수준이고, 영원히 남는 파일보다는 작다. 완전히 없애려면 토큰을 사용자가 한 번 직접
+입력해야 한다.
+
+## 동시 접속
+
+연결마다 `std::thread::spawn` 하던 것을 고정 워커 32개 + 채널로 바꿨다. 폰에서 썸네일
+폴더를 스크롤하면 수십 개 소켓이 한꺼번에 열리는데, 스레드마다 8 MiB 스택이 예약되어
+400 MB 주소 공간이 사라졌다. 이제 `Threads:` 가 33(워커 32 + 메인)에서 움직이지 않는다 —
+`tests/lifecycle.sh` 가 동시 60 요청으로 확인한다.
+
+## 서명 키
+
+**키스토어는 저장소에 없다.** 한동안 `app/sdir.jks` 가 공개 저장소에 커밋되어 있었는데,
+그건 서명 사고다 — 그 파일과 비밀번호를 가진 누구나 설치된 앱이 받아들이는 업데이트를
+서명할 수 있다. 지금 `app/build.sh` 는 이 순서로 키를 찾는다:
+
+1. `SDIR_KEYSTORE_B64` + `SDIR_KEYSTORE_PASS` (+ `SDIR_KEY_ALIAS`) — CI와 릴리스
+2. `app/sdir.jks` — 자기 기기에서 빌드하는 개발자 (gitignore)
+3. 없으면 **임시 키를 생성**하고 고정 비밀번호를 쓰지 않는다
+
+임시 키로 서명한 APK는 진짜 키로 서명된 앱을 덮어쓸 수 없다. 그게 맞는 결과다 — 정체성이
+없는 빌드가 정체성 있는 빌드를 대체하면 안 된다.
 
 ## 안전 범위
 

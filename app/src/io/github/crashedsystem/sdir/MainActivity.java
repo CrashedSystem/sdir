@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     static final String EXTRA_START_PATH = "io.github.crashedsystem.sdir.START_PATH";
 
     private Prefs prefs;
+    /** The token the launching intent carried, if any. Consumed once. */
+    private String intentToken;
     private TokenBridge bridge;
     private Api api;
     private EntryAdapter adapter;
@@ -91,6 +93,8 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
 
         prefs = new Prefs(this);
+        intentToken = getIntent() == null ? null
+                : getIntent().getStringExtra(TokenBridge.EXTRA_TOKEN);
         bridge = new TokenBridge(this);
 
         list = findViewById(R.id.list);
@@ -751,10 +755,48 @@ public final class MainActivity extends Activity {
             return;
         }
         if ("none".equals(entry.preview)) {
-            showInfo(entry);
+            // An extension this app does not know: no preview kind, no MIME worth trusting.
+            // Handing it to another app usually fails (nothing claims it), and a file with an
+            // unknown extension is very often a text file - a dotfile, a `.env`, a config with
+            // no suffix at all. So the choice is offered rather than guessed.
+            showUnknown(entry);
             return;
         }
         openExternally(entry);
+    }
+
+    /**
+     * A file whose kind is unknown: offer the two things that can actually work.
+     *
+     * <p>Opening it externally is tried first because that is what a file manager is for, but
+     * it fails silently for an unclaimed type, so the editor is one tap away rather than behind
+     * an error dialog.
+     */
+    private void showUnknown(Api.Entry entry) {
+        new Sheet.Builder(this)
+                .title(entry.name)
+                .subtitle(Fmt.size(entry.size) + "  ·  " + entry.path)
+                .item("text", "텍스트로 열기", "편집기에서 강제로 엽니다", R.drawable.ic_doc_text)
+                .item("app", "다른 앱으로 열기", null, R.drawable.ic_open_external)
+                .item("info", "속성", null, R.drawable.ic_info)
+                .show(id -> {
+                    switch (id) {
+                        case "text":
+                            // Opened as text even though the daemon called it "none": the
+                            // user asked, which is the only kind of authority available for a
+                            // file whose type nothing knows.
+                            openEditor(entry);
+                            break;
+                        case "app":
+                            openExternally(entry);
+                            break;
+                        case "info":
+                            showProperties(entry);
+                            break;
+                        default:
+                            break;
+                    }
+                });
     }
 
     /**
@@ -924,7 +966,7 @@ public final class MainActivity extends Activity {
      */
     private void showMenu(View anchor) {
         if (api == null) {
-            showSetup(bridge.read().detail);
+            showSetup(bridge.read(null).detail);
             return;
         }
         boolean tiles = tilesVisible();
@@ -1176,6 +1218,17 @@ public final class MainActivity extends Activity {
      * "properties of three files" is a different question (total size) and answering it with
      * the first file's would be wrong.
      */
+    /** Properties for one entry, without going through the selection. */
+    private void showProperties(Api.Entry entry) {
+        Intent intent = new Intent(this, PropertiesActivity.class);
+        intent.putExtra(PropertiesActivity.EXTRA_PATH, entry.path);
+        intent.putExtra(PropertiesActivity.EXTRA_NAME, entry.name);
+        intent.putExtra(PropertiesActivity.EXTRA_IS_DIR, entry.isDir());
+        intent.putExtra(PropertiesActivity.EXTRA_PORT, prefs.port());
+        intent.putExtra(PropertiesActivity.EXTRA_TOKEN, prefs.token());
+        startActivity(intent);
+    }
+
     private void showProperties() {
         List<String> paths = selectedPaths();
         boolean single = paths.size() == 1;
@@ -1326,7 +1379,7 @@ public final class MainActivity extends Activity {
                             load(currentPath);
                             toast("토큰을 다시 읽었습니다");
                         } else {
-                            showSetup(bridge.read().detail);
+                            showSetup(bridge.read(null).detail);
                         }
                     })
                     .show();
@@ -1662,6 +1715,9 @@ public final class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (intent != null) {
+            intentToken = intent.getStringExtra(TokenBridge.EXTRA_TOKEN);
+        }
         String requested = intent == null ? null : intent.getStringExtra(EXTRA_START_PATH);
         if (requested != null && !requested.isEmpty()) {
             closeDrawer();
@@ -1685,7 +1741,7 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        TokenBridge.Result result = bridge.read();
+        TokenBridge.Result result = bridge.read(takeIntentToken());
         if (result.found && bridge.changedSinceLastSeen(result.token)) {
             prefs.token(result.token);
             api = new Api(prefs.port(), result.token, getCacheDir());
@@ -1696,8 +1752,19 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ token
 
+    /**
+     * Hand the intent's token to the bridge once, then forget it. `onResume` runs after every
+     * dialog, and re-reading the same extra each time would keep re-deleting files and
+     * re-creating the client for no reason.
+     */
+    private String takeIntentToken() {
+        String token = intentToken;
+        intentToken = null;
+        return token;
+    }
+
     private boolean ensureToken() {
-        TokenBridge.Result result = bridge.read();
+        TokenBridge.Result result = bridge.read(takeIntentToken());
         if (result.found) {
             if (bridge.changedSinceLastSeen(result.token) || !result.token.equals(prefs.token())) {
                 prefs.token(result.token);
@@ -1747,7 +1814,7 @@ public final class MainActivity extends Activity {
                 empty.setVisibility(View.GONE);
                 load(currentPath);
             } else {
-                showSetup(bridge.read().detail);
+                showSetup(bridge.read(null).detail);
             }
         });
         b.setNegativeButton("토큰 직접 입력", (d, w) -> promptManualToken());

@@ -76,16 +76,13 @@ if ! "$DEST/sdird" status >/dev/null 2>&1; then
 fi
 
 TOKEN=$("$DEST/sdird" token)
-# The token has to cross into the app's sandbox, and shared storage is the only place both
-# uids may write. 0600 is not possible on the fuse mount; the file is a bearer credential,
-# so say so plainly instead of pretending it is private.
-mkdir -p "$SHARED" 2>/dev/null || true
-if printf '%s\n' "$TOKEN" > "$SHARED/sdir-token" 2>/dev/null; then
-  say "  토큰 발행: $SHARED/sdir-token"
-else
-  say "  토큰을 $SHARED 에 쓸 수 없습니다. 앱에서 직접 입력하세요:"
-  say "    $TOKEN"
-fi
+# The token is NOT written to shared storage any more. It used to live at a fixed path in a
+# folder any app with storage access can read, which handed out full access to the Termux home.
+# It now reaches the app as an intent extra from the `sdir` command; see bin/sdir.
+say "  토큰 ${TOKEN:0:12}…  (앱에는 \`sdir\` 명령이 전달합니다)"
+
+# Remove the file a previous version of this script left behind.
+rm -f "$SHARED/sdir-token" 2>/dev/null || true
 
 PORT=$("$DEST/sdird" status | sed -n 's/.*"port":\([0-9]*\).*/\1/p')
 say ""

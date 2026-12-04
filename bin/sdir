@@ -118,10 +118,24 @@ if ! "$BIN" status 2>/dev/null | grep -q '"reachable":true'; then
 	done
 fi
 
-# Keep the app's token current; harmless when it has not changed.
+# The token is passed in the intent, not written to shared storage.
+#
+# It used to be a file at /sdcard/Download/sdir-token. Shared storage has no per-app
+# permissions: any app holding MANAGE_EXTERNAL_STORAGE - which on this device includes Samsung's
+# file manager, and any app the user granted it to - could read that file and then talk to
+# 127.0.0.1:8792 with full access to the Termux home. A token that lives at a well-known path in
+# a world-readable folder is not a secret.
+#
+# The intent is a better channel but not a perfect one: an `am start` command line is visible to
+# root and to the shell user, which is the same exposure Shizuku already has. It is strictly
+# smaller than a file that stays there forever.
 TOKEN=$("$BIN" token 2>/dev/null)
-if [ -n "$TOKEN" ] && [ -d "$SHARED" ]; then
-	printf '%s\n' "$TOKEN" > "$SHARED/sdir-token" 2>/dev/null || true
+
+# Remove the old shared file if it is still there from a previous version. A token that was
+# exposed once stays exposed until it is rotated; the app deletes it after reading, and this
+# covers the case where the app never ran.
+if [ -e "$SHARED/sdir-token" ]; then
+	rm -f "$SHARED/sdir-token" 2>/dev/null || true
 fi
 
 HOW=$(starter)
@@ -133,22 +147,25 @@ fi
 # single argv element in every case, so a folder named "my files" works - only the rish branch
 # goes through a shell, and only that one needs the quoting.
 EXTRA="io.github.crashedsystem.sdir.START_PATH"
+TOKEN_EXTRA="io.github.crashedsystem.sdir.TOKEN"
 case "$HOW" in
 	am)
 		# -f 0x20000000 is FLAG_ACTIVITY_SINGLE_TOP. Without it, `am start` against a
 		# singleTask activity can bring the task forward without delivering the new intent,
 		# and the folder does not change - which looked like sdir being broken.
-		am start -n "$PKG/.MainActivity" -f 0x20000000 -e "$EXTRA" "$TARGET" >/dev/null 2>&1 \
+		am start -n "$PKG/.MainActivity" -f 0x20000000 -e "$EXTRA" "$TARGET" \
+			-e "$TOKEN_EXTRA" "$TOKEN" >/dev/null 2>&1 \
 			|| die "앱을 열지 못했습니다"
 		;;
 	rish)
 		# Single quotes inside single quotes: the path is inside a shell string here.
 		quoted=$(printf '%s' "$TARGET" | sed "s/'/'\\''/g")
-		rish -c "am start -n '$PKG/.MainActivity' -e '$EXTRA' '$quoted'" >/dev/null 2>&1 \
+		rish -c "am start -n '$PKG/.MainActivity' -e '$EXTRA' '$quoted' -e '$TOKEN_EXTRA' '$TOKEN'" >/dev/null 2>&1 \
 			|| die "앱을 열지 못했습니다"
 		;;
 	adb)
-		adb shell am start -n "$PKG/.MainActivity" -e "$EXTRA" "$TARGET" >/dev/null 2>&1 \
+		adb shell am start -n "$PKG/.MainActivity" -e "$EXTRA" "$TARGET" \
+			-e "$TOKEN_EXTRA" "$TOKEN" >/dev/null 2>&1 \
 			|| die "앱을 열지 못했습니다"
 		;;
 	*)

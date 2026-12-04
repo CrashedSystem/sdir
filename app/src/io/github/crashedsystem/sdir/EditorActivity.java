@@ -42,7 +42,19 @@ public final class EditorActivity extends Activity {
     static final String EXTRA_PORT = "port";
     static final String EXTRA_TOKEN = "token";
 
-    private static final long MAX_EDIT_BYTES = 2L * 1024 * 1024;
+    /**
+     * How large a file the editor will open.
+     *
+     * <p>2 MB was too small. A Termux log anyone actually wants to read - a build log, a
+     * daemon's own log after a week - passes that easily, and being told "too big" for the one
+     * file you were trying to fix is the worst kind of limit. 16 MB is a log with a month of
+     * output; the EditText holds it as one String, and 16 MB of text is about 32 MB on the Java
+     * heap, inside the 256 MB the app gets.
+     *
+     * <p>Beyond this the honest answer is a terminal (`less`, `grep`), not a phone editor with
+     * a 6-inch screen.
+     */
+    private static final long MAX_EDIT_BYTES = 16L * 1024 * 1024;
 
     private String path;
     private String name;
@@ -53,7 +65,10 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private TextView position;
     private View findBar;
+    private TextView gutter;
+    private HorizontalScrollView horizontal;
     private EditText findInput;
+    private EditText replaceInput;
     private TextView findCount;
 
     private String loaded = "";
@@ -136,6 +151,7 @@ public final class EditorActivity extends Activity {
                     updateStatus();
                 }
                 updatePosition();
+                renderGutter();
             }
         });
         // Tab and shift-tab arrive here rather than as text, so indentation can be inserted.
@@ -147,12 +163,31 @@ public final class EditorActivity extends Activity {
         // than wrapped at a column the file never had. Wrapping would also break the line
         // numbers a reader counts by.
         ScrollView vertical = new ScrollView(this);
-        HorizontalScrollView horizontal = new HorizontalScrollView(this);
+        horizontal = new HorizontalScrollView(this);
         horizontal.setHorizontalScrollBarEnabled(false);
         horizontal.setFillViewport(true);
+        // The gutter is pinned outside the horizontal scroll, so scrolling a long line sideways
+        // does not scroll the line numbers away.
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+
+        gutter = new TextView(this);
+        gutter.setTypeface(Typeface.MONOSPACE);
+        gutter.setTextSize(prefs.editorFontSize() - 2);
+        gutter.setTextColor(getColor(R.color.fg_faint));
+        gutter.setBackgroundColor(getColor(R.color.bg_elev));
+        gutter.setGravity(Gravity.TOP | Gravity.END);
+        gutter.setPadding(dp(8), dp(10), dp(8), dp(14));
+        gutter.setLineSpacing(0f, 1.08f);
+        gutter.setVisibility(prefs.showLineNumbers() ? View.VISIBLE : View.GONE);
+        body.addView(gutter, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         horizontal.addView(editor, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        vertical.addView(horizontal);
+        body.addView(horizontal, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        vertical.addView(body);
         root.addView(vertical, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -183,6 +218,8 @@ public final class EditorActivity extends Activity {
         Back.install(this, this::tryFinish);
         Insets.applyWithIme(root);
         setContentView(root);
+        applyWrap();
+        renderGutter();
         load();
     }
 
@@ -213,10 +250,9 @@ public final class EditorActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         bar.addView(action("실행 취소", R.drawable.ic_undo, v -> doUndo()));
-        bar.addView(action("다시 실행", R.drawable.ic_redo, v -> doRedo()));
-        bar.addView(action("찾기", R.drawable.ic_search, v -> openFind()));
-        bar.addView(action("들여쓰기 설정", R.drawable.ic_config, v -> chooseIndent()));
+        bar.addView(action("찾기·바꾸기", R.drawable.ic_search, v -> openFind()));
         bar.addView(action("저장", R.drawable.ic_save, v -> save()));
+        bar.addView(action("더 보기", R.drawable.ic_more, v -> showEditorMenu(v)));
         return bar;
     }
 
@@ -257,7 +293,103 @@ public final class EditorActivity extends Activity {
         int size = Math.max(9, Math.min(24, prefs.editorFontSize() + delta));
         prefs.editorFontSize(size);
         editor.setTextSize(size);
+        if (gutter != null) {
+            gutter.setTextSize(Math.max(8, size - 2));
+            renderGutter();
+        }
         toast("글자 " + size + "sp");
+    }
+
+    private View action(String label, int icon, View.OnClickListener onClick) {
+        TextView view = new TextView(this);
+        view.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
+        view.setContentDescription(label);
+        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        view.setOnClickListener(onClick);
+        return view;
+    }
+
+    /** The actions that do not fit on the bar. */
+    private void showEditorMenu(View anchor) {
+        new Sheet.Builder(this)
+                .title(name == null ? "편집기" : name)
+                .item("redo", "다시 실행", null, R.drawable.ic_redo)
+                .item("indent", "Tab 들여쓰기", prefs.indent().label, R.drawable.ic_config)
+                .item("wrap", prefs.wrapLines() ? "줄바꿈 끄기" : "줄바꿈 켜기",
+                        prefs.wrapLines() ? "긴 줄을 옆으로" : "긴 줄을 접어서", R.drawable.ic_wrap)
+                .item("gutter", prefs.showLineNumbers() ? "줄 번호 숨기기" : "줄 번호 보기",
+                        null, R.drawable.ic_view_list)
+                .show(id -> {
+                    switch (id) {
+                        case "redo": doRedo(); break;
+                        case "indent": chooseIndent(); break;
+                        case "wrap": toggleWrap(); break;
+                        case "gutter":
+                            prefs.showLineNumbers(!prefs.showLineNumbers());
+                            gutter.setVisibility(prefs.showLineNumbers()
+                                    ? View.VISIBLE : View.GONE);
+                            renderGutter();
+                            break;
+                        default: break;
+                    }
+                });
+    }
+
+    /**
+     * Switch between wrapping and horizontal scrolling.
+     *
+     * <p>Two modes because they answer different questions. Wrapping is for reading - a log
+     * line or a long sentence is easier scanned when it does not run off the edge. Scrolling is
+     * for editing - a wrapped line means the cursor's column no longer matches the file's, and
+     * a diff reviewer counting characters wants the real line. Neither is right for both, so it
+     * is a toggle rather than a decision made for the user.
+     */
+    private void toggleWrap() {
+        prefs.wrapLines(!prefs.wrapLines());
+        applyWrap();
+        toast(prefs.wrapLines() ? "줄바꿈 켜짐" : "줄바꿈 꺼짐");
+    }
+
+    private void applyWrap() {
+        boolean wrap = prefs.wrapLines();
+        editor.setHorizontallyScrolling(!wrap);
+        // A wrapped editor must not be wider than the screen, or it wraps at the wrong place
+        // - the HorizontalScrollView's unbounded width is exactly what prevents wrapping.
+        horizontal.setFillViewport(wrap);
+        ViewGroup.LayoutParams lp = editor.getLayoutParams();
+        if (lp instanceof HorizontalScrollView.LayoutParams) {
+            lp.width = wrap ? ViewGroup.LayoutParams.MATCH_PARENT
+                    : ViewGroup.LayoutParams.WRAP_CONTENT;
+            editor.setLayoutParams(lp);
+        }
+        editor.setMinWidth(wrap ? 0 : 0);
+    }
+
+    /**
+     * Draw the line numbers.
+     *
+     * <p>A separate TextView beside the editor rather than a prefix inside the text: a number
+     * in the document would be edited, copied and saved back into the file.
+     */
+    private void renderGutter() {
+        if (gutter == null || gutter.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        String text = editor.getText().toString();
+        int lines = 1;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == '\n') {
+                lines++;
+            }
+        }
+        StringBuilder out = new StringBuilder(lines * 3);
+        for (int i = 1; i <= lines; i++) {
+            out.append(i);
+            if (i < lines) {
+                out.append('\n');
+            }
+        }
+        gutter.setText(out.toString());
     }
 
     private View key(String label, View.OnClickListener onClick) {
@@ -281,23 +413,23 @@ public final class EditorActivity extends Activity {
                         0, shift ? KeyEvent.META_SHIFT_ON : 0));
     }
 
-    private TextView action(String label, int icon, View.OnClickListener onClick) {
-        TextView view = new TextView(this);
-        view.setText("");
-        view.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
-        view.setContentDescription(label);
-        view.setPadding(dp(10), dp(6), dp(10), dp(6));
-        view.setOnClickListener(onClick);
-        return view;
-    }
-
+    /**
+     * Find and replace, as two rows.
+     *
+     * <p>Replace without find is a command with no preview; find without replace makes you
+     * retype what you found. Side by side they do not fit on a phone - two fields, a match
+     * count and three buttons - so the bar is two rows: the query, then the replacement.
+     */
     private View buildFindBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12), dp(4), dp(6), dp(4));
-        bar.setBackgroundColor(getColor(R.color.bg_row));
-        bar.setVisibility(View.GONE);
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setBackgroundColor(getColor(R.color.bg_row));
+        column.setVisibility(View.GONE);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(4), dp(6), dp(2));
 
         findInput = new EditText(this);
         findInput.setHint("찾을 문자열");
@@ -325,14 +457,14 @@ public final class EditorActivity extends Activity {
             doFindNext();
             return true;
         });
-        bar.addView(findInput, new LinearLayout.LayoutParams(0,
+        row.addView(findInput, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         findCount = new TextView(this);
         findCount.setTextColor(getColor(R.color.fg_faint));
         findCount.setTextSize(11);
         findCount.setPadding(dp(8), 0, dp(8), 0);
-        bar.addView(findCount);
+        row.addView(findCount);
 
         TextView next = new TextView(this);
         next.setText("▼");
@@ -340,7 +472,7 @@ public final class EditorActivity extends Activity {
         next.setTextColor(getColor(R.color.accent));
         next.setPadding(dp(10), dp(6), dp(10), dp(6));
         next.setOnClickListener(v -> doFindNext());
-        bar.addView(next);
+        row.addView(next);
 
         TextView close = new TextView(this);
         close.setText("×");
@@ -348,10 +480,44 @@ public final class EditorActivity extends Activity {
         close.setTextColor(getColor(R.color.fg_dim));
         close.setPadding(dp(10), dp(4), dp(10), dp(4));
         close.setOnClickListener(v -> closeFind());
-        bar.addView(close);
+        row.addView(close);
+        column.addView(row);
 
-        findBar = bar;
-        return bar;
+        LinearLayout replaceRow = new LinearLayout(this);
+        replaceRow.setOrientation(LinearLayout.HORIZONTAL);
+        replaceRow.setGravity(Gravity.CENTER_VERTICAL);
+        replaceRow.setPadding(dp(12), 0, dp(6), dp(4));
+
+        replaceInput = new EditText(this);
+        replaceInput.setHint("바꿀 문자열");
+        replaceInput.setSingleLine(true);
+        replaceInput.setTextSize(13);
+        replaceInput.setTextColor(getColor(R.color.fg));
+        replaceInput.setHintTextColor(getColor(R.color.fg_faint));
+        replaceInput.setBackground(null);
+        replaceInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        replaceRow.addView(replaceInput, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView one = new TextView(this);
+        one.setText("바꾸기");
+        one.setTextSize(12);
+        one.setTextColor(getColor(R.color.accent));
+        one.setPadding(dp(10), dp(6), dp(10), dp(6));
+        one.setOnClickListener(v -> doReplace(false));
+        replaceRow.addView(one);
+
+        TextView all = new TextView(this);
+        all.setText("모두");
+        all.setTextSize(12);
+        all.setTextColor(getColor(R.color.accent));
+        all.setPadding(dp(10), dp(6), dp(10), dp(6));
+        all.setOnClickListener(v -> doReplace(true));
+        replaceRow.addView(all);
+        column.addView(replaceRow);
+
+        findBar = column;
+        return column;
     }
 
     // ------------------------------------------------------------------ keys
@@ -504,6 +670,67 @@ public final class EditorActivity extends Activity {
         if (jump && !matches.isEmpty()) {
             doFindNext();
         }
+    }
+
+    /**
+     * Replace the current match, or every match.
+     *
+     * <p>The replacement is a plain string, not a pattern: `$1` and backreferences are a
+     * feature of a regex engine, and a phone find bar that silently interprets `$` would
+     * surprise every user who typed a price. The replacement is taken literally, which is what
+     * "바꾸기" means to anyone who is not writing sed.
+     */
+    private void doReplace(boolean all) {
+        String needle = findInput.getText().toString();
+        String replacement = replaceInput.getText().toString();
+        if (needle.isEmpty()) {
+            return;
+        }
+        String text = editor.getText().toString();
+
+        if (all) {
+            List<Edit.Match> found = Edit.findAll(text, needle, false);
+            if (found.isEmpty()) {
+                toast("바꿀 것이 없습니다");
+                return;
+            }
+            // Build backwards so earlier offsets stay valid: replacing front to back would shift
+            // every later match by the length difference.
+            StringBuilder out = new StringBuilder(text);
+            for (int i = found.size() - 1; i >= 0; i--) {
+                Edit.Match match = found.get(i);
+                out.replace(match.start, match.end, replacement);
+            }
+            applying = true;
+            editor.setText(out.toString());
+            applying = false;
+            undo.record(text, editor.getSelectionStart(), System.currentTimeMillis(), "replace");
+            runFind(needle, false);
+            updateStatus();
+            toast(found.size() + "개를 바꿨습니다");
+            return;
+        }
+
+        int start = editor.getSelectionStart();
+        int end = editor.getSelectionEnd();
+        // One replace uses the selection when it is exactly the match; otherwise it jumps to
+        // the next match first, so a tap is never a no-op.
+        boolean selected = end > start
+                && text.substring(Math.min(start, end), Math.max(start, end))
+                        .equalsIgnoreCase(needle);
+        if (!selected) {
+            doFindNext();
+            start = editor.getSelectionStart();
+            end = editor.getSelectionEnd();
+            if (end <= start) {
+                return;
+            }
+        }
+        undo.record(text, start, System.currentTimeMillis(), "replace");
+        editor.getText().replace(Math.min(start, end), Math.max(start, end), replacement);
+        runFind(needle, false);
+        doFindNext();
+        updateStatus();
     }
 
     private void doFindNext() {

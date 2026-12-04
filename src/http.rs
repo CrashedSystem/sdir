@@ -15,6 +15,25 @@ use std::time::{Duration, Instant};
 use crate::config::Config;
 
 pub const MAX_HEADER_BYTES: usize = 32 * 1024;
+
+/// How many connections are handled at once.
+///
+/// <p>Previously every accepted connection got its own `thread::spawn`, so a client opening
+/// fifty-thumbnail's worth of sockets at once produced fifty threads, each with an 8 MiB stack
+/// reserved. On a phone that is 400 MB of address space from a list scroll, and it is the
+/// easiest way to make the daemon die without a bug in it.
+///
+/// <p>32 is chosen so a grid of thumbnails still loads in parallel - a 3-column grid on a
+/// tablet requests about a dozen at a time - while the ceiling is a constant that a single
+/// misbehaving client cannot exceed.
+pub const MAX_CONNECTIONS: usize = 32;
+
+/// How many connections may wait for a worker before the listener stops accepting.
+///
+/// <p>Small on purpose: a real backlog is the kernel's job, and accepting a socket we cannot
+/// serve only to drop it wastes the client's retry. 64 queued requests is more than a phone
+/// screen can ask for.
+pub const BACKLOG: usize = 64;
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -175,17 +194,45 @@ impl Server {
                 .join(",")
         ));
 
+        // A fixed pool of workers, fed by a bounded channel.
+        //
+        // The channel is the backpressure: it holds at most BACKLOG accepted sockets, and the
+        // accept loop blocks on a full channel rather than accepting a connection it cannot
+        // serve. That is a slower listener under load, which the kernel handles by not accepting
+        // from the backlog - the correct behaviour, and it costs no code to get.
+        let (tx, rx) = std::sync::mpsc::sync_channel::<TcpStream>(BACKLOG);
+        let rx = Arc::new(std::sync::Mutex::new(rx));
+
+        for _ in 0..MAX_CONNECTIONS {
+            let rx = Arc::clone(&rx);
+            let server = Arc::clone(&self);
+            std::thread::spawn(move || loop {
+                let stream = {
+                    // The lock is held only to take one item; a worker blocked in `handle` must
+                    // not block the other workers from taking their own next item.
+                    let guard = rx.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.recv()
+                };
+                match stream {
+                    Ok(stream) => {
+                        if let Err(e) = server.handle(stream) {
+                            // A client vanishing mid-response is normal (the app is closed, the
+                            // phone slept). Log it quietly.
+                            logf(&format!("client dropped: {e}"));
+                        }
+                    }
+                    Err(_) => break,
+                }
+            });
+        }
+
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
-                    let server = Arc::clone(&self);
-                    std::thread::spawn(move || {
-                        if let Err(e) = server.handle(stream) {
-                            // A client vanishing mid-response is normal (the app is closed,
-                            // the phone slept). Log it quietly.
-                            logf(&format!("client dropped: {e}"));
-                        }
-                    });
+                    if tx.send(stream).is_err() {
+                        // Every worker is gone, which only happens at shutdown.
+                        break;
+                    }
                 }
                 Err(e) => logf(&format!("accept failed: {e}")),
             }

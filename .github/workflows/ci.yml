@@ -102,6 +102,8 @@ jobs:
           echo "SDKJAR=$SDK_ROOT/platforms/android-36/android.jar" >> "$GITHUB_ENV"
           echo "$BT" >> "$GITHUB_PATH"
 
+      # No signing identity here on purpose. CI proves the build works; a throwaway key proves
+      # that, and means a fork needs no secrets. Release signing happens in release.yml.
       - name: Build APK
         run: bash ./app/build.sh
 

@@ -140,47 +140,66 @@ else
 fi
 
 # ---------------------------------------------------------------- 5. sign
-# The keystore lives beside the sources, not under build/. build.sh wipes build/ on every
-# run, and a regenerated key means every update fails with INSTALL_FAILED_UPDATE_INCOMPATIBLE
-# - the new APK is signed by a different identity than the installed one. Kept here, a
-# rebuild replaces the installed app cleanly.
 #
-# Never a release key: this app is not distributed through a store.
+# Where the key comes from, in order:
+#
+#   1. SDIR_KEYSTORE_B64 (+ SDIR_KEYSTORE_PASS, SDIR_KEY_ALIAS): a keystore carried in an
+#      environment variable. This is how CI and a release sign, and it keeps the file itself
+#      out of the repository.
+#   2. app/sdir.jks on disk: a local build on the developer's machine. The file is gitignored.
+#   3. Otherwise a throwaway keystore is generated, so a fresh clone can still produce an
+#      installable APK. An APK signed this way cannot update one signed by the real key, which
+#      is the correct outcome: a build with no identity should not be able to replace one.
+#
+# The key is never stored anywhere in the repository. The previous version committed
+# app/sdir.jks to a public repo, which meant anyone could sign an update the installed app
+# would accept.
 KS="$APP/sdir.jks"
-# keytool refuses a key password shorter than 6 characters, which "sdir" is. A local build
-# passes the release store password in; this default only exists so a checkout with no keystore
-# can still produce an installable APK (CI, a fresh clone).
-KS_PASS="${KS_PASS:-sdir-local}"
-# The alias is whatever the keystore holds, not the app name: this keystore predates a rename
-# and still says sickdir. Read it rather than guessing - a wrong alias fails with "does not
-# contain a key", which says nothing about the real cause.
-if [ -z "${KS_ALIAS:-}" ] && [ -f "$KS" ]; then
-  # "sickdir, Dec 4, 2026, PrivateKeyEntry," -> "sickdir": the line carries the creation date,
-  # so the alias is only the text before the first comma.
-  # `|| true`: keytool exits 1 for a keystore it cannot read, and pipefail turned that into a
-  # build failure with no message. A keystore that cannot be listed simply has no alias to
-  # inherit, which is the "generate a new one" case CI is in.
-  KS_ALIAS=$("$KEYTOOL" -list -keystore "$KS" -storepass "$KS_PASS" 2>/dev/null \
+if [ -n "${SDIR_KEYSTORE_B64:-}" ]; then
+  KS="$OUT/release.jks"
+  mkdir -p "$OUT"
+  printf '%s' "$SDIR_KEYSTORE_B64" | base64 -d > "$KS" 2>/dev/null \
+    || die "SDIR_KEYSTORE_B64 를 디코딩할 수 없습니다"
+  [ -n "${SDIR_KEYSTORE_PASS:-}" ] || die "SDIR_KEYSTORE_PASS 가 필요합니다"
+fi
+
+KS_PASS="${SDIR_KEYSTORE_PASS:-${KS_PASS:-}}"
+if [ -z "$KS_PASS" ]; then
+  # A fresh clone with no secret: generate a key with a random password, printed once so a
+  # developer who wants to reuse it can. Not a fixed string - a fixed default in a public file
+  # is the same as no password at all.
+  KS_PASS=$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 24)
+  echo "임시 서명 키를 만듭니다 (배포용이 아닙니다). 다시 쓰려면 SDIR_KEYSTORE_PASS=$KS_PASS" >&2
+fi
+
+KS_ALIAS="${SDIR_KEY_ALIAS:-${KS_ALIAS:-}}"
+if [ -z "$KS_ALIAS" ] && [ -f "$KS" ]; then
+  # The alias is whatever the keystore holds. A wrong alias fails with "does not contain a key",
+  # which says nothing about the real cause. `|| true`: keytool exits 1 for a keystore it cannot
+  # read, and pipefail would turn that into a silent build failure.
+  KS_ALIAS=$("$KEYTOOL" -list -keystore "$KS" -storetype PKCS12 \
+    -storepass "$KS_PASS" 2>/dev/null \
     | sed -n 's/^\([^,]*\),.*PrivateKeyEntry.*/\1/p' | head -1 || true)
 fi
 KS_ALIAS="${KS_ALIAS:-sdir}"
 
 # A keystore that cannot be opened with the password we are about to sign with is worse than
-# no keystore: signing fails with "password was incorrect", which says nothing about the cause.
-# This happens whenever KS_PASS changes or a keystore is copied in from elsewhere, so verify
-# once and regenerate rather than fail later.
+# none: signing fails with "password was incorrect", which is true of four different mistakes.
+# Verify once, and regenerate a throwaway key rather than fail later - unless the key came from
+# a secret, where regenerating would silently change the app's identity.
 if [ -f "$KS" ] && ! "$KEYTOOL" -list -keystore "$KS" -storetype PKCS12 \
     -storepass "$KS_PASS" >/dev/null 2>&1; then
+  if [ -n "${SDIR_KEYSTORE_B64:-}" ]; then
+    die "$KS 를 SDIR_KEYSTORE_PASS 로 열 수 없습니다"
+  fi
   echo "키스토어를 열 수 없습니다 — 새로 만듭니다: $KS" >&2
   rm -f "$KS"
 fi
 
 if [ ! -f "$KS" ]; then
-  # KeyStoreExplorer-style generation is overkill; keytool does the whole job.
   # -storetype PKCS12, stated rather than defaulted. JDK 21 creates PKCS12 and JDK 17 creates
-  # JKS, so the two keytools disagreed about what was on disk; and PKCS12 ignores -keypass,
-  # storing the key under the store password. apksigner is told the same type explicitly below,
-  # so neither end has to guess.
+  # JKS; apksigner's format sniffing differs between the Termux build and the SDK build, and
+  # every mismatch reported only "password was incorrect".
   "$KEYTOOL" -genkeypair \
     -storetype PKCS12 \
     -keystore "$KS" \
@@ -195,34 +214,17 @@ if [ ! -f "$KS" ]; then
   echo "서명 키 생성: $KS"
 fi
 
-# When signing fails, say what the keystore actually contains. apksigner reports only "password
-# was incorrect", which is true of four different mistakes: wrong store password, wrong key
-# password, wrong alias, or a keystore that is not what it claims.
 if ! "$APKSIGNER" sign --ks "$KS" --ks-type PKCS12 --ks-pass "pass:$KS_PASS" \
   --key-pass "pass:$KS_PASS" \
   --ks-key-alias "$KS_ALIAS" --min-sdk-version 26 --v2-signing-enabled true \
   --v3-signing-enabled true --out "$OUT/sdir.apk" "$ALIGNED" 2>"$OUT/sign.err"; then
   echo "서명 실패. 키스토어 상태:" >&2
-  "$KEYTOOL" -list -keystore "$KS" -storepass "$KS_PASS" >&2 2>&1 || true
-  echo "-- ks_type: $(head -c 4 "$KS" | od -An -tx1 | tr -d ' \n')" >&2
+  "$KEYTOOL" -list -keystore "$KS" -storetype PKCS12 -storepass "$KS_PASS" >&2 2>&1 || true
   echo "-- alias:   ${KS_ALIAS}" >&2
   echo "-- pass len: ${#KS_PASS}" >&2
   cat "$OUT/sign.err" >&2
   die "apksigner 실패"
 fi
-
-: <<'SIGN_OLD'
-"$APKSIGNER" sign \
-  --ks "$KS" \
-  --ks-pass "pass:$KS_PASS" \
-  --key-pass "pass:$KS_PASS" \
-  --ks-key-alias "$KS_ALIAS" \
-  --min-sdk-version 26 \
-  --v2-signing-enabled true \
-  --v3-signing-enabled true \
-  --out "$OUT/sdir.apk" \
-  "$ALIGNED"
-SIGN_OLD
 
 "$APKSIGNER" verify --min-sdk-version 26 "$OUT/sdir.apk" >/dev/null 2>&1 \
   || die "서명 검증 실패"

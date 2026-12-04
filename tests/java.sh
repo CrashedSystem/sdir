@@ -40,10 +40,11 @@ javac -d "$OUT" -encoding UTF-8 -nowarn \
   "$ROOT/tests/java/io/github/crashedsystem/sdir/TabTest.java" \
   "$ROOT/tests/java/io/github/crashedsystem/sdir/SearchTest.java" \
   "$ROOT/tests/java/io/github/crashedsystem/sdir/EditTest.java" \
+  "$ROOT/tests/java/io/github/crashedsystem/sdir/ReplaceTest.java" \
   2>&1 | head -20 || exit 1
 
 fail=0
-for test in TrailTest BackStepsTest MarkdownTest ClipboardTest TabTest SearchTest EditTest; do
+for test in TrailTest BackStepsTest MarkdownTest ClipboardTest TabTest SearchTest EditTest ReplaceTest; do
   echo "-- $test --"
   # android.jar on the runtime classpath too: the span classes are real declarations even
   # though their methods throw, which is enough for getSpans and toString.

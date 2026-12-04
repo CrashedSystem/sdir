@@ -43,24 +43,19 @@ jobs:
           echo "SDKJAR=$SDK_ROOT/platforms/android-36/android.jar" >> "$GITHUB_ENV"
           echo "$BT" >> "$GITHUB_PATH"
 
-      # A release signed with an ephemeral key would fail to install over the previous one.
-      # The keystore is a repository secret; without it the build still produces a working
-      # APK, just one that cannot update an existing install.
-      - name: Prepare signing keystore
+      # The key is never in the repository. app/build.sh reads it from these three variables
+      # and falls back to a throwaway key when they are absent - which is correct for a fork
+      # that has no signing identity of its own.
+      - name: Signing identity
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          SDIR_KEYSTORE_B64: ${{ secrets.SDIR_KEYSTORE_B64 }}
+          SDIR_KEYSTORE_PASS: ${{ secrets.SDIR_KEYSTORE_PASS }}
+          SDIR_KEY_ALIAS: ${{ secrets.SDIR_KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app/sdir.jks
-            echo "KS_PASS=${KEYSTORE_PASS:-sdir}" >> "$GITHUB_ENV"
-            echo "release key restored (must be PKCS12; see app/build.sh)"
-            # Fail early and clearly if the secret is the wrong format or password.
-            keytool -list -keystore app/sdir.jks -storetype PKCS12 \
-              -storepass "${KEYSTORE_PASS:-sickdir}" >/dev/null \
-              || { echo "::error::ANDROID_KEYSTORE_BASE64 is not a PKCS12 keystore, or the password is wrong"; exit 1; }
+          if [ -z "$SDIR_KEYSTORE_B64" ]; then
+            echo "::warning::SDIR_KEYSTORE_B64 is not set; the release is signed with a throwaway key and will not update an existing install"
           else
-            echo "no keystore secret; a build-time key will be generated"
+            echo "keystore secret present (alias: ${SDIR_KEY_ALIAS:-<from keystore>})"
           fi
 
       - name: Build APK

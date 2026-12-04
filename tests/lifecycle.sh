@@ -70,6 +70,36 @@ case "$OUT" in
   *) bad "double start" "이미 실행 중" "$OUT" ;;
 esac
 
+# Concurrency cap runs while the daemon is still up.
+# Concurrency cap: a burst of simultaneous requests must not create a thread per request.
+# This is the regression that matters - an unbounded spawn survived a functional test and only
+# showed up as memory pressure while scrolling a folder of thumbnails.
+if [ -r "/proc/$("$BIN" status 2>/dev/null | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')/status" ]; then
+  PID=$("$BIN" status 2>/dev/null | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')
+  BEFORE=$(sed -n 's/^Threads:[[:space:]]*\([0-9]*\)/\1/p' "/proc/$PID/status" 2>/dev/null)
+  TOKEN=$("$BIN" token)
+  for _ in $(seq 60); do
+    curl -s -o /dev/null -H "Authorization: Bearer $TOKEN" \
+      "localhost:$SDIR_PORT/api/health" &
+  done
+  sleep 1
+  DURING=$(sed -n 's/^Threads:[[:space:]]*\([0-9]*\)/\1/p' "/proc/$PID/status" 2>/dev/null)
+  wait
+  sleep 1
+  AFTER=$(sed -n 's/^Threads:[[:space:]]*\([0-9]*\)/\1/p' "/proc/$PID/status" 2>/dev/null)
+
+  # The pool is 32 workers plus the main thread; allow a little slack for rustc/runtime
+  # internals but nothing close to one thread per request.
+  if [ -n "$DURING" ] && [ "$DURING" -lt 60 ]; then
+    ok "동시 60 요청에도 스레드가 60개가 되지 않는다 ($BEFORE -> $DURING -> $AFTER)"
+  else
+    bad "동시 요청 시 스레드 상한" "60 미만" "${DURING:-?}"
+  fi
+else
+  echo "  SKIP  스레드 상한 (procfs 없음)"
+fi
+
+
 "$BIN" stop >/dev/null 2>&1
 sleep 1
 check "마지막 stop 뒤 죽었다" "false" "$(json alive)"

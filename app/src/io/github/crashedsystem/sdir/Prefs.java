@@ -16,6 +16,8 @@ final class Prefs {
     private static final String KEY_START = "start_mode";
     private static final String KEY_INDENT = "indent";
     private static final String KEY_FONT = "editor_font_size";
+    private static final String KEY_GUTTER = "editor_gutter";
+    private static final String KEY_WRAP = "editor_wrap";
     private static final String KEY_VIEW = "view_mode";
     private static final String KEY_INTRO_DONE = "intro_done";
 
@@ -129,6 +131,24 @@ final class Prefs {
 
     void editorFontSize(int sp) {
         prefs.edit().putInt(KEY_FONT, Math.max(9, Math.min(24, sp))).apply();
+    }
+
+    /** Whether the editor shows a line-number gutter. Off by default: it costs width. */
+    boolean showLineNumbers() {
+        return prefs.getBoolean(KEY_GUTTER, false);
+    }
+
+    void showLineNumbers(boolean value) {
+        prefs.edit().putBoolean(KEY_GUTTER, value).apply();
+    }
+
+    /** Whether the editor wraps long lines instead of scrolling them. Off by default. */
+    boolean wrapLines() {
+        return prefs.getBoolean(KEY_WRAP, false);
+    }
+
+    void wrapLines(boolean value) {
+        prefs.edit().putBoolean(KEY_WRAP, value).apply();
     }
 
     /** LIST, ICONS, or THUMBS. Stored by name so reordering the enum cannot change settings. */
