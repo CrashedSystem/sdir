@@ -15,6 +15,11 @@
 # libraries, so the build only uses it when present.
 set -euo pipefail
 
+# Report which step died. `set -e` alone exits silently, so a CI failure showed only the last
+# note javac printed and an exit code - no clue which of aapt2, javac, d8, zipalign or apksigner
+# had failed. ERR trap prints the failing line before the shell exits.
+trap 'echo "빌드 중단: line $LINENO: $BASH_COMMAND" >&2' ERR
+
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 APP="$ROOT/app"
 OUT="$APP/build"
