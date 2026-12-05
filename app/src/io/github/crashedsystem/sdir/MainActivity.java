@@ -995,7 +995,9 @@ public final class MainActivity extends Activity {
             if (writableHere) {
                 sheet.danger("delete", "삭제", R.drawable.ic_delete);
             }
-            sheet.item("clear", "선택 해제", null, R.drawable.ic_view_list);
+            sheet.item("copyPath", "경로 복사",
+                            selected == 1 ? null : selected + "개", R.drawable.ic_copy)
+                    .item("clear", "선택 해제", null, R.drawable.ic_view_list);
             sheet.show(id -> {
                 switch (id) {
                     case "cut": pickUp(Clipboard.Mode.CUT); break;
@@ -1004,6 +1006,7 @@ public final class MainActivity extends Activity {
                     case "rename": promptRename(); break;
                     case "edit": promptEditSelected(); break;
                     case "delete": confirmDelete(); break;
+                    case "copyPath": copySelectedPath(); break;
                     case "clear": clearSelection(); break;
                     default: break;
                 }
@@ -1018,6 +1021,8 @@ public final class MainActivity extends Activity {
                 .item("mkdir", writableHere ? "새 폴더" : "새 폴더 (읽기 전용)",
                         R.drawable.ic_folder_blue)
                 .item("mkfile", "새 파일", R.drawable.ic_doc_text)
+                .item("copyPath", "경로 복사", "지금 폴더",
+                        R.drawable.ic_copy)
                 .item("selectAll", "전체 선택", adapter.items().size() + "개",
                         R.drawable.ic_check)
                 .item("info", "이 폴더의 속성", null, R.drawable.ic_info)
@@ -1025,11 +1030,10 @@ public final class MainActivity extends Activity {
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
                         null, R.drawable.ic_eye)
                 .item("newTab", "새 탭", "지금 폴더로", R.drawable.ic_tab)
-                .item("term", "터미널 경로 복사", "cd '<지금 폴더>'",
-                        R.drawable.ic_terminal)
                 .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
                 .show(id -> {
                     switch (id) {
+                        case "copyPath": copyCurrentPath(); break;
                         case "selectAll": selectAll(); break;
                         case "info": showProperties(); break;
                         case "mkdir":
@@ -1049,7 +1053,6 @@ public final class MainActivity extends Activity {
                         case "sort": cycleSort(); break;
                         case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
                         case "newTab": openTab(currentPath); break;
-                        case "term": copyPathForTerminal(); break;
                         case "conn": showConnection(); break;
                         default: break;
                     }
@@ -1367,23 +1370,35 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Copy the folder's path, for pasting into a terminal.
+     * Copy the current folder's path.
      *
-     * <p>Opening a terminal at this folder was the goal, and it cannot be done from here: fterm
-     * takes no intent for a starting directory, and Android blocks a background app from
-     * launching another app's activity anyway (the same restriction that made `sdir` report
-     * success while nothing opened). Adding the intent to fterm means a change to another
-     * project, and its MainActivity has a line budget with three lines of room.
-     *
-     * <p>So the honest thing: give the path, in the form a shell can use. `cd '<path>'` with
-     * single quotes, which is what survives a folder named `my files` or `it's`.
+     * <p>Plain, not as a cd command: the clipboard is used for more than a shell - pasting it
+     * into a chat, a config file, or another app's file dialog is just as common, and a
+     * `cd '...'` wrapper makes it wrong for all of those.
      */
-    private void copyPathForTerminal() {
-        String quoted = "cd '" + currentPath.replace("'", "'\\''") + "'";
+    private void copyCurrentPath() {
+        copyToClipboard("경로", currentPath);
+    }
+
+    /** Copy one entry's full path, from the selection menu. */
+    private void copySelectedPath() {
+        List<String> paths = selectedPaths();
+        if (paths.isEmpty()) {
+            return;
+        }
+        String what = paths.size() == 1 ? paths.get(0) : TextUtils.join("\n", paths);
+        copyToClipboard(paths.size() == 1 ? "경로" : paths.size() + "개 경로", what);
+    }
+
+    private void copyToClipboard(String label, String text) {
         android.content.ClipboardManager cm =
                 (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("path", quoted));
-        toast("복사했습니다: " + quoted);
+        if (cm == null) {
+            toast("클립보드를 쓸 수 없습니다");
+            return;
+        }
+        cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+        toast(text.length() > 40 ? label + "를 복사했습니다" : "복사: " + text);
     }
 
     private void showConnection() {

@@ -70,7 +70,10 @@ mkdir -p "$OUT/res" "$OUT/flat" "$OUT/classes" "$OUT/dex"
 # ---------------------------------------------------------------- 1. resources
 # aapt2 compile takes one file per invocation for correct incremental behavior; a loop keeps
 # it honest and costs a few hundred milliseconds on this tree size.
-find "$APP/res" -type f \( -name "*.xml" \) -print0 \
+# Every resource, not just XML. The launcher icon is a set of PNGs, and compiling only
+# "*.xml" left them out - the adaptive icon then failed to link because its foreground and
+# monochrome layers did not exist.
+find "$APP/res" -type f \( -name "*.xml" -o -name "*.png" -o -name "*.webp" \) -print0 \
   | while IFS= read -r -d '' file; do
       "$AAPT2" compile -o "$OUT/res" "$file"
     done
