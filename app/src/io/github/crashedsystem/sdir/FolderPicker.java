@@ -1,11 +1,14 @@
 package io.github.crashedsystem.sdir;
 
-import android.app.AlertDialog;
-import android.content.Context;
+import android.app.Activity;
+import android.app.Dialog;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -16,7 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * "Pick a folder" dialog that browses the daemon instead of asking for a typed path.
+ * "Pick a folder" as a bottom sheet, not an AlertDialog.
+ *
+ * <p>An AlertDialog stacks its buttons in a row at the bottom and puts the content between a
+ * title and them. For a browser that is wrong twice: the buttons move as the title's path grows,
+ * and the sheets elsewhere in this app slide from the bottom with a handle, so a dialog here
+ * looks like a different app.
  *
  * <p>Typing a Termux path on a phone keyboard is the thing this app exists to remove, so a
  * destination is chosen the same way a source is: by tapping.
@@ -30,65 +38,117 @@ final class FolderPicker {
     private FolderPicker() {
     }
 
-    static void pick(Context context, Api api, String startPath, OnPick callback) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * context.getResources().getDisplayMetrics().density);
-        box.setPadding(pad, pad / 2, pad, 0);
+    static void pick(Activity activity, Api api, String startPath, OnPick callback) {
+        Dialog dialog = new Dialog(activity, R.style.SheetTheme);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setGravity(Gravity.BOTTOM);
+            window.setBackgroundDrawable(new ColorDrawable(android.graphics.Color.TRANSPARENT));
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
 
-        TextView here = new TextView(context);
-        here.setTextColor(context.getColor(R.color.fg_dim));
+        LinearLayout root = new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundResource(R.drawable.sheet_bg);
+        root.setPadding(0, dp(activity, 8), 0, dp(activity, 10));
+
+        View handle = new View(activity);
+        handle.setBackgroundResource(R.drawable.sheet_handle);
+        LinearLayout.LayoutParams handleLp =
+                new LinearLayout.LayoutParams(dp(activity, 36), dp(activity, 4));
+        handleLp.gravity = Gravity.CENTER_HORIZONTAL;
+        handleLp.topMargin = dp(activity, 4);
+        handleLp.bottomMargin = dp(activity, 12);
+        root.addView(handle, handleLp);
+
+        TextView title = new TextView(activity);
+        title.setText("이동할 폴더");
+        title.setTextSize(16);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(activity.getColor(R.color.fg));
+        title.setPadding(dp(activity, 22), 0, dp(activity, 22), dp(activity, 4));
+        root.addView(title);
+
+        TextView here = new TextView(activity);
         here.setTextSize(11);
-        here.setMaxLines(2);
-        here.setText(Fmt.shortPath(startPath, 60));
-        box.addView(here);
+        here.setTextColor(activity.getColor(R.color.fg_faint));
+        here.setMaxLines(1);
+        here.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        here.setPadding(dp(activity, 22), 0, dp(activity, 22), dp(activity, 10));
+        here.setText(startPath);
+        root.addView(here);
 
-        ProgressBar spinner = new ProgressBar(context);
-        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(
-                context.getColor(R.color.accent)));
-        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        spinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
-        spinnerLp.topMargin = pad;
+        ProgressBar spinner = new ProgressBar(activity);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList
+                .valueOf(activity.getColor(R.color.accent)));
         spinner.setVisibility(View.GONE);
-        box.addView(spinner, spinnerLp);
+        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(dp(activity, 26),
+                dp(activity, 26));
+        spinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
+        spinnerLp.bottomMargin = dp(activity, 8);
+        root.addView(spinner, spinnerLp);
 
-        ListView list = new ListView(context);
-        list.setBackgroundColor(context.getColor(R.color.bg_elev));
+        ListView list = new ListView(activity);
+        list.setBackgroundColor(activity.getColor(R.color.bg));
         list.setDivider(null);
-        FoldAdapter adapter = new FoldAdapter(context);
+        FoldAdapter adapter = new FoldAdapter(activity);
         list.setAdapter(adapter);
-        LinearLayout.LayoutParams listLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, (int) (320 * context.getResources()
-                .getDisplayMetrics().density));
-        box.addView(list, listLp);
+        root.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 300)));
 
-        AlertDialog dialog = new AlertDialog.Builder(context, R.style.DialogTheme)
-                .setTitle("이동할 폴더")
-                .setView(box)
-                .setPositiveButton("여기로", (d, w) -> callback.picked(adapter.current))
-                .setNeutralButton("위로", null)
-                .setNegativeButton("취소", null)
-                .create();
+        // A row of its own rather than the system's button strip: same shape as every other
+        // sheet in the app, and the label stays readable when the path is long.
+        LinearLayout actions = new LinearLayout(activity);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        actions.setPadding(dp(activity, 16), dp(activity, 6), dp(activity, 8), dp(activity, 4));
 
-        Runnable goUp = () -> {
+        TextView up = new TextView(activity);
+        up.setText("↑ 위로");
+        up.setTextSize(13);
+        up.setTextColor(activity.getColor(R.color.fg_dim));
+        up.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 14), dp(activity, 10));
+        up.setOnClickListener(v -> {
             if (adapter.parent != null) {
-                load(api, adapter, adapter.parent, here, spinner, dialog);
+                load(api, adapter, adapter.parent, here, spinner);
             }
-        };
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                .setOnClickListener(v -> goUp.run()));
+        });
+        actions.addView(up);
+        actions.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        list.setOnItemClickListener((AdapterView<?> parent, View view, int position, long id) ->
-                load(api, adapter, adapter.rows.get(position), here, spinner, dialog));
+        TextView cancel = new TextView(activity);
+        cancel.setText("취소");
+        cancel.setTextSize(13);
+        cancel.setTextColor(activity.getColor(R.color.fg_dim));
+        cancel.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 14), dp(activity, 10));
+        cancel.setOnClickListener(v -> dialog.dismiss());
+        actions.addView(cancel);
 
+        TextView choose = new TextView(activity);
+        choose.setText("여기로");
+        choose.setTextSize(13);
+        choose.setTypeface(Typeface.DEFAULT_BOLD);
+        choose.setTextColor(activity.getColor(R.color.accent));
+        choose.setPadding(dp(activity, 14), dp(activity, 10), dp(activity, 12), dp(activity, 10));
+        choose.setOnClickListener(v -> {
+            dialog.dismiss();
+            callback.picked(adapter.current);
+        });
+        actions.addView(choose);
+        root.addView(actions);
+
+        list.setOnItemClickListener((parent, view, position, id) ->
+                load(api, adapter, adapter.rows.get(position), here, spinner));
+
+        dialog.setContentView(root);
         dialog.show();
-        // The dialog's own buttons need to exist before a load can update them.
-        load(api, adapter, startPath, here, spinner, dialog);
+        load(api, adapter, startPath, here, spinner);
     }
 
     private static void load(Api api, FoldAdapter adapter, String path, TextView here,
-                             ProgressBar spinner, AlertDialog dialog) {
+                             ProgressBar spinner) {
         spinner.setVisibility(View.VISIBLE);
         Io.read(() -> api.list(path, "name", false), listing -> {
             spinner.setVisibility(View.GONE);
@@ -103,25 +163,24 @@ final class FolderPicker {
             adapter.rows = dirs;
             adapter.notifyDataSetChanged();
             here.setText(Fmt.shortPath(listing.path, 60));
-            if (dialog.isShowing()) {
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                        .setEnabled(adapter.parent != null);
-                dialog.setTitle("이동: " + listing.name);
-            }
         }, error -> {
             spinner.setVisibility(View.GONE);
             here.setText("읽을 수 없습니다: " + error.getMessage());
         });
     }
 
+    private static int dp(Activity activity, int value) {
+        return (int) (value * activity.getResources().getDisplayMetrics().density);
+    }
+
     private static final class FoldAdapter extends BaseAdapter {
-        private final Context context;
+        private final Activity activity;
         String current;
         String parent;
         List<String> rows = new ArrayList<>();
 
-        FoldAdapter(Context context) {
-            this.context = context;
+        FoldAdapter(Activity activity) {
+            this.activity = activity;
         }
 
         @Override
@@ -140,13 +199,13 @@ final class FolderPicker {
         }
 
         @Override
-        public View getView(int position, View convert, ViewGroup p) {
-            TextView view = convert instanceof TextView ? (TextView) convert : new TextView(context);
-            String path = rows.get(position);
-            view.setText("▸  " + Fmt.baseName(path));
-            view.setTextColor(context.getColor(R.color.fg));
+        public View getView(int position, View convert, ViewGroup parent) {
+            TextView view = convert instanceof TextView ? (TextView) convert
+                    : new TextView(activity);
+            view.setText(FmtBase.baseName(rows.get(position)));
+            view.setTextColor(activity.getColor(R.color.fg));
             view.setTextSize(14);
-            int pad = (int) (14 * context.getResources().getDisplayMetrics().density);
+            int pad = dp(activity, 16);
             view.setPadding(pad, pad, pad, pad);
             return view;
         }

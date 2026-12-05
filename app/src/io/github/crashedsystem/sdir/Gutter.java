@@ -37,24 +37,16 @@ final class Gutter extends android.view.View {
         super(context);
         this.editor = editor;
         paint.setTypeface(Typeface.MONOSPACE);
-        paint.setColor(0xFF6B7686);
+        // Colors come from the theme, not from constants: this view shipped with a light-only
+        // grey and a white background, which is a white strip down the side of a dark editor.
+        paint.setColor(context.getColor(R.color.fg_faint));
         paint.setTextAlign(Paint.Align.RIGHT);
-        setBackgroundColor(0xFFF2F3F5);
+        setBackgroundColor(context.getColor(R.color.bg_elev));
     }
 
     void setTextSize(int sp) {
         paint.setTextSize(sp * getResources().getDisplayMetrics().scaledDensity);
         requestLayout();
-    }
-
-    void setTextColor(int color) {
-        paint.setColor(color);
-        invalidate();
-    }
-
-    void setBackground(int color) {
-        setBackgroundColor(color);
-        invalidate();
     }
 
     @Override

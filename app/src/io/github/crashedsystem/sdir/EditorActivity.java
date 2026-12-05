@@ -113,6 +113,7 @@ public final class EditorActivity extends Activity {
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         editor.setHorizontallyScrolling(true);
         editor.setPadding(dp(12), dp(6), dp(12), dp(8));
+
         editor.addTextChangedListener(new TextWatcher() {
             private String before = "";
             private int beforeCursor;
@@ -156,6 +157,8 @@ public final class EditorActivity extends Activity {
                 if (gutter != null) {
                     gutter.invalidate();
                 }
+                // Tabs are drawn as arrows; the spans have to follow edits.
+                TabSpan.apply(editor);
             }
         });
         // Tab and shift-tab arrive here rather than as text, so indentation can be inserted.
@@ -181,7 +184,6 @@ public final class EditorActivity extends Activity {
         // a view that paints, not a second TextView laying out its own text.
         gutter = new Gutter(this, editor);
         gutter.setTextSize(prefs.editorFontSize());
-        gutter.setTextColor(getColor(R.color.fg_faint));
         gutter.setPadding(dp(6), 0, dp(6), 0);
         editor.setLineSpacing(0f, 1.08f);
         gutter.setVisibility(prefs.showLineNumbers() ? View.VISIBLE : View.GONE);
@@ -192,6 +194,7 @@ public final class EditorActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         body.addView(editorHost, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        vertical.setFillViewport(true);
         vertical.addView(body);
         root.addView(vertical, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -320,6 +323,7 @@ public final class EditorActivity extends Activity {
         if (gutter != null) {
             gutter.setTextSize(size);
         }
+        TabSpan.apply(editor);
         updateSizeLabel();
     }
 
@@ -434,11 +438,52 @@ public final class EditorActivity extends Activity {
         return view;
     }
 
+    /**
+     * Insert a tab from the key row.
+     *
+     * <p>Calls the key handler directly rather than synthesising a KeyEvent and dispatching it.
+     * The synthesised version had downTime and eventTime both zero, which is not a valid event
+     * - and it went through dispatchKeyEvent, where the IME and the focus system both get a
+     * say. A button that means "insert this character" should insert the character.
+     */
     private void insertTab(boolean shift) {
+        if (shift) {
+            outdent();
+        } else {
+            editor.requestFocus();
+            int start = Math.max(0, editor.getSelectionStart());
+            int end = Math.max(0, editor.getSelectionEnd());
+            String text = editor.getText().toString();
+            if (start != end) {
+                indentSelection(start, end, false);
+                return;
+            }
+            editor.getText().replace(start, start,
+                    Edit.tabInsertion(prefs.indent(), Edit.columnAt(text, start)));
+        }
+    }
+
+    /** Remove one indent unit before the cursor, or from every selected line. */
+    private void outdent() {
         editor.requestFocus();
-        onEditorKey(KeyEvent.KEYCODE_TAB,
-                new KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_TAB,
-                        0, shift ? KeyEvent.META_SHIFT_ON : 0));
+        int start = Math.max(0, editor.getSelectionStart());
+        int end = Math.max(0, editor.getSelectionEnd());
+        if (start != end) {
+            indentSelection(start, end, true);
+            return;
+        }
+        String text = editor.getText().toString();
+        int lineStart = text.lastIndexOf('\n', start - 1) + 1;
+        String unit = prefs.indent().unit;
+        int removable = 0;
+        while (removable < unit.length()
+                && start - removable > lineStart
+                && text.charAt(start - removable - 1) == unit.charAt(0)) {
+            removable++;
+        }
+        if (removable > 0) {
+            editor.getText().delete(start - removable, start);
+        }
     }
 
     /**
@@ -793,6 +838,7 @@ public final class EditorActivity extends Activity {
             applying = true;
             editor.setText(loaded);
             applying = false;
+            TabSpan.apply(editor);
             undo.reset();
             dirty = false;
             updateStatus();
