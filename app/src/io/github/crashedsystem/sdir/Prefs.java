@@ -18,6 +18,7 @@ final class Prefs {
     private static final String KEY_FONT = "editor_font_size";
     private static final String KEY_GUTTER = "editor_gutter";
     private static final String KEY_WRAP = "editor_wrap";
+    private static final String KEY_FULL_PATH = "full_path";
     private static final String KEY_VIEW = "view_mode";
     private static final String KEY_INTRO_DONE = "intro_done";
 
@@ -150,6 +151,21 @@ final class Prefs {
 
     static final int MIN_FONT_SP = 4;
     static final int MAX_FONT_SP = 28;
+
+    /**
+     * Whether the title bar shows the whole path instead of just the folder name.
+     *
+     * <p>Off by default. The breadcrumb already carries the path, and a 78-character Termux path
+     * in a 20sp title leaves room for nothing else. When someone is working in two folders with
+     * the same name, the full path is the only thing that tells them apart - so it is a switch.
+     */
+    boolean fullPath() {
+        return prefs.getBoolean(KEY_FULL_PATH, false);
+    }
+
+    void fullPath(boolean value) {
+        prefs.edit().putBoolean(KEY_FULL_PATH, value).apply();
+    }
 
     /** Whether the editor shows a line-number gutter. Off by default: it costs width. */
     boolean showLineNumbers() {

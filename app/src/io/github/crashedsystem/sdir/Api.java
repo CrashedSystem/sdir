@@ -174,6 +174,32 @@ final class Api {
         return out;
     }
 
+    /** Whether system access is on, and whether Shizuku is answering. */
+    JSONObject systemStatus() throws IOException {
+        return get("/api/system/status");
+    }
+
+    /** Turn system access on or off. The daemon refuses to turn on without Shizuku running. */
+    JSONObject systemAccess(boolean on) throws IOException {
+        return post("/api/system/enable", obj("on", on));
+    }
+
+    /** A system-path listing. Same shape as a normal one, so the list needs no new adapter. */
+    Listing systemList(String path) throws IOException {
+        JSONObject o = get("/api/system/list", "path", path);
+        Listing out = new Listing();
+        out.path = o.optString("path");
+        out.parent = o.isNull("parent") ? null : o.optString("parent", null);
+        out.name = o.optString("name");
+        out.dirs = o.optInt("dirs");
+        out.files = o.optInt("files");
+        JSONArray arr = o.optJSONArray("entries");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            out.entries.add(Entry.from(arr.optJSONObject(i)));
+        }
+        return out;
+    }
+
     List<Place> places() throws IOException {
         JSONObject o = get("/api/places");
         List<Place> out = new ArrayList<>();

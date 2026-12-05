@@ -20,6 +20,8 @@ import android.widget.PopupMenu;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import org.json.JSONObject;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -77,6 +79,10 @@ public final class MainActivity extends Activity {
     private String currentHost;
     /** The machine the clipboard's files came from, so a paste knows whether to upload. */
     private String clipboardHost;
+    /** True while browsing system paths through Shizuku instead of the local roots. */
+    private boolean systemMode;
+    /** Last known system-access status, so the settings row can label itself without a request. */
+    private JSONObject cachedSystemStatus;
     /** Files waiting for a folder to be pasted into. Lives as long as the screen does. */
     private final Clipboard clipboard = new Clipboard();
     /** Open tabs, in strip order. Never empty: closing the last one opens the start folder. */
@@ -281,11 +287,19 @@ public final class MainActivity extends Activity {
                 .item("shared", "내부 저장소", "/storage/emulated/0",
                         prefs.startMode() == Prefs.StartMode.SHARED
                                 ? R.drawable.ic_check : R.drawable.ic_doc_storage)
+                .item("fullpath", prefs.fullPath() ? "전체 경로 숨기기" : "전체 경로 표시",
+                        prefs.fullPath() ? "폴더 이름만" : "제목에 전체 경로", R.drawable.ic_route)
+                .item("system", systemLabel(), systemDetail(), R.drawable.ic_shield)
                 .show(id -> {
                     switch (id) {
                         case "home": prefs.startMode(Prefs.StartMode.HOME); break;
                         case "last": prefs.startMode(Prefs.StartMode.LAST); break;
                         case "shared": prefs.startMode(Prefs.StartMode.SHARED); break;
+                        case "fullpath":
+                            prefs.fullPath(!prefs.fullPath());
+                            load(currentPath, true);
+                            break;
+                        case "system": promptSystemAccess(); break;
                         default: return;
                     }
                     toast("시작 폴더: " + prefs.startMode().label);
@@ -303,11 +317,22 @@ public final class MainActivity extends Activity {
         if (api == null) {
             return;
         }
-        Io.read(() -> new Object[]{api.places(), api.pins()}, result -> {
+        Io.read(() -> {
+            // One round trip for the three lists the drawer needs. The system status may fail
+            // (Shizuku down); that is a fact the drawer displays, not an error that stops it.
+            JSONObject sys;
+            try {
+                sys = api.systemStatus();
+            } catch (Exception e) {
+                sys = new JSONObject();
+            }
+            return new Object[]{api.places(), api.pins(), sys};
+        }, result -> {
             @SuppressWarnings("unchecked")
             java.util.List<Api.Place> places = (java.util.List<Api.Place>) result[0];
             @SuppressWarnings("unchecked")
             java.util.List<Api.Pin> pins = (java.util.List<Api.Pin>) result[1];
+            cachedSystemStatus = (JSONObject) result[2];
 
             placeList.removeAllViews();
 
@@ -330,6 +355,12 @@ public final class MainActivity extends Activity {
                 for (Api.Host h : hosts) {
                     placeList.addView(placeRow(h.label, null, R.drawable.ic_remote, h));
                 }
+            }
+
+            if (cachedSystemStatus != null && cachedSystemStatus.optBoolean("enabled")) {
+                placeList.addView(sectionHeader("시스템"));
+                View sys = placeRow("시스템 루트 (/)", null, R.drawable.ic_shield, "SYSTEM_ROOT");
+                placeList.addView(sys);
             }
 
             placeList.addView(sectionHeader("고정한 폴더"));
@@ -383,6 +414,19 @@ public final class MainActivity extends Activity {
                 // resolved path so back does not land on an empty string.
                 trail.push(host.name + ":");
                 load("");
+            });
+            return row;
+        }
+
+        if ("SYSTEM_ROOT".equals(pin)) {
+            row.setSelected(currentPath != null && currentPath.startsWith("/") && systemMode);
+            row.setOnClickListener(v -> {
+                closeDrawer();
+                systemMode = true;
+                currentHost = null;
+                trail.clear();
+                trail.push("/");
+                loadSystem("/");
             });
             return row;
         }
@@ -481,6 +525,51 @@ public final class MainActivity extends Activity {
     // ------------------------------------------------------------------ listing
 
     /**
+     * Browse a system path through Shizuku.
+     *
+     * <p>A separate load rather than a flag inside `load`, because the daemon answers system
+     * paths from a different endpoint: they are not inside any root, so the local listing would
+     * refuse them before the question was even asked.
+     */
+    private void loadSystem(String path) {
+        spinner.setVisibility(View.VISIBLE);
+        empty.setVisibility(View.GONE);
+        Io.read(() -> api.systemList(path), listing -> {
+            spinner.setVisibility(View.GONE);
+            currentPath = listing.path;
+            parentPath = listing.parent;
+            systemMode = true;
+            currentHost = null;
+            searching = false;
+            String qualified = "system:" + listing.path;
+            tab().path = listing.path;
+            tab().trail.push(qualified);
+            renderTabs();
+            adapter.setItems(listing.entries);
+            tileAdapter.setThumbs(thumbs);
+            tileAdapter.setItems(listing.entries);
+            galleryAdapter.setThumbs(thumbs);
+            galleryAdapter.setItems(listing.entries);
+            title.setText(prefs.fullPath() ? listing.path
+                    : (listing.name.isEmpty() ? listing.path : listing.name));
+            buildCrumbs(listing.path);
+            updateEmpty(listing.entries.isEmpty());
+            applyLayout();
+            // Everything in a system path is shell-owned; the daemon checks with rish.
+            writableHere = true;
+            updateStatus(listing);
+            refreshSelectionUi();
+            if (!listing.entries.isEmpty()) {
+                list.setSelection(0);
+            }
+        }, error -> {
+            spinner.setVisibility(View.GONE);
+            updateEmpty(true);
+            showError("시스템 경로를 읽을 수 없습니다", error);
+        });
+    }
+
+    /**
      * Open a folder on the current machine.
      *
      * <p>An empty path means the remote home. The trail entry is written as "host:path" so a
@@ -488,6 +577,7 @@ public final class MainActivity extends Activity {
      * two machines have different filesystems and the same path on both is normal.
      */
     private void load(String path) {
+        systemMode = false;
         load(path, false);
     }
 
@@ -518,7 +608,11 @@ public final class MainActivity extends Activity {
                     galleryAdapter.setItems(listing.entries);
                     String label = listing.name == null || listing.name.isEmpty()
                             ? "sdir" : listing.name;
-                    if (listing.isRemote()) {
+                    if (prefs.fullPath()) {
+                        // The whole path, with the machine in front when there is one.
+                        label = listing.isRemote()
+                                ? listing.host + ":" + listing.path : listing.path;
+                    } else if (listing.isRemote()) {
                         label = label + "  ·  " + listing.host;
                     }
                     title.setText(label);
@@ -800,6 +894,11 @@ public final class MainActivity extends Activity {
     }
 
     private void enter(String path) {
+        if (systemMode) {
+            trail.push("system:" + path);
+            loadSystem(path);
+            return;
+        }
         // The trail remembers the machine, so back returns to the same one.
         trail.push(currentHost == null ? path : currentHost + ":" + path);
         load(path);
@@ -1270,6 +1369,11 @@ public final class MainActivity extends Activity {
         int cut = entry.indexOf(':');
         // A Windows remote path starts with "/C:/...", so the colon test is only a host when the
         // part before it has no slash.
+        if (entry.startsWith("system:")) {
+            currentHost = null;
+            loadSystem(entry.substring("system:".length()));
+            return;
+        }
         if (cut > 0 && !entry.substring(0, cut).contains("/")) {
             currentHost = entry.substring(0, cut);
             load(entry.substring(cut + 1));
@@ -1480,6 +1584,68 @@ public final class MainActivity extends Activity {
      */
     private void copyCurrentPath() {
         copyToClipboard("경로", currentPath);
+    }
+
+    /** What the settings row says about system access. */
+    private String systemLabel() {
+        JSONObject status = cachedSystemStatus;
+        if (status == null) {
+            return "시스템 접근";
+        }
+        if (status.optBoolean("enabled")) {
+            return "시스템 접근 끄기";
+        }
+        return status.optBoolean("ok") ? "시스템 접근 켜기" : "시스템 접근 (Shizuku 꺼짐)";
+    }
+
+    private String systemDetail() {
+        JSONObject status = cachedSystemStatus;
+        if (status == null) {
+            return null;
+        }
+        String note = status.optString("note", "");
+        return note.isEmpty() ? null : note;
+    }
+
+    /**
+     * Turn system access on or off, with the warning in front of the switch.
+     *
+     * <p>The warning is not a dialog to dismiss: turning this on makes /data/system, other apps'
+     * data and the whole filesystem readable and writable. A file deleted here is gone, and some
+     * of it is what the phone boots from.
+     */
+    private void promptSystemAccess() {
+        Io.read(api::systemStatus, status -> {
+            cachedSystemStatus = status;
+            boolean enabled = status.optBoolean("enabled");
+            if (enabled) {
+                new AlertDialog.Builder(this, R.style.DialogTheme)
+                        .setTitle("시스템 접근 끄기")
+                        .setMessage("시스템 경로에 대한 접근을 닫습니다.")
+                        .setPositiveButton("끄기", (d, w) -> setSystemAccess(false))
+                        .setNegativeButton("취소", null)
+                        .show();
+                return;
+            }
+            new AlertDialog.Builder(this, R.style.DialogTheme)
+                    .setTitle("시스템 접근 켜기")
+                    .setMessage("Shizuku(shell) 권한으로 시스템 경로를 읽고 쓸 수 있게 됩니다."
+                            + "\n\n"
+                            + "· /data/system, 다른 앱의 데이터, /system 에 접근합니다\n"
+                            + "· 잘못 지우면 부팅이 안 될 수 있습니다\n"
+                            + "· 이 기능은 껐다 켤 수 있습니다")
+                    .setPositiveButton("켜기", (d, w) -> setSystemAccess(true))
+                    .setNegativeButton("취소", null)
+                    .show();
+        }, error -> toast("상태를 읽을 수 없습니다"));
+    }
+
+    private void setSystemAccess(boolean on) {
+        Io.write(() -> api.systemAccess(on), status -> {
+            cachedSystemStatus = status;
+            toast(on ? "시스템 접근을 켰습니다" : "시스템 접근을 껐습니다");
+            loadPlaces();
+        }, error -> showError(on ? "켤 수 없습니다" : "끌 수 없습니다", error));
     }
 
     /** Copy one entry's full path, from the selection menu. */

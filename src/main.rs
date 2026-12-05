@@ -10,6 +10,7 @@ mod extract;
 mod http;
 mod pins;
 mod remote;
+mod system;
 mod thumb;
 
 use std::fs;

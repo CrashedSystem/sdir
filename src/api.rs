@@ -69,6 +69,10 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
         "/api/move" => return audit(req, copy_response(config, req, true)),
         "/api/delete" => return audit(req, delete_response(config, req)),
         "/api/usage" => return usage_response(config, req),
+        "/api/system/status" | "/api/system/enable" | "/api/system/list"
+        | "/api/system/read" | "/api/system/stat" | "/api/system/write"
+        | "/api/system/mkdir" | "/api/system/rename" | "/api/system/delete"
+            => return crate::system::route(config, req),
         "/api/thumb" => return crate::thumb::route(config, req),
         "/api/extract" | "/api/extract/status" => return crate::extract::route(config, req),
         other => other.to_string(),
