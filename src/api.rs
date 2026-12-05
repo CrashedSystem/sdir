@@ -55,6 +55,9 @@ pub fn route(config: &Config, req: &Request, stats: &serde_json::Value) -> Respo
         "/api/roots" => return roots_response(config),
         "/api/places" => return places_response(config),
         "/api/pins" => return crate::pins::route(config, req),
+        "/api/hosts" | "/api/hosts/list" | "/api/hosts/read" | "/api/hosts/stat"
+        | "/api/hosts/mkdir" | "/api/hosts/rename" | "/api/hosts/delete"
+        | "/api/hosts/copy" | "/api/hosts/move" => return crate::remote::route(config, req),
         "/api/list" => return list_response(config, req),
         "/api/stat" => return stat_response(config, req),
         "/api/search" => return search_response(config, req),

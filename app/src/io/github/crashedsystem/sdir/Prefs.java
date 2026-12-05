@@ -132,13 +132,24 @@ final class Prefs {
      * 28sp is a reading size for someone who does not want to zoom the whole screen. Clamping to
      * a "reasonable" middle — 9 to 24 — is a limit with no argument behind it.
      */
+    /**
+     * Editor text size in sp.
+     *
+     * <p>The range is 4 to 28 and the floor is not raised. 4sp fits about 120 monospace columns
+     * on a phone, which is what a fixed-width table or an ASCII diagram needs; someone who set
+     * it and left it there meant it. Clamping to a "readable" minimum is the same mistake as
+     * any other limit invented without being asked for.
+     */
     int editorFontSize() {
-        return prefs.getInt(KEY_FONT, 13);
+        return Math.max(MIN_FONT_SP, prefs.getInt(KEY_FONT, 13));
     }
 
     void editorFontSize(int sp) {
-        prefs.edit().putInt(KEY_FONT, Math.max(4, Math.min(28, sp))).apply();
+        prefs.edit().putInt(KEY_FONT, Math.max(MIN_FONT_SP, Math.min(MAX_FONT_SP, sp))).apply();
     }
+
+    static final int MIN_FONT_SP = 4;
+    static final int MAX_FONT_SP = 28;
 
     /** Whether the editor shows a line-number gutter. Off by default: it costs width. */
     boolean showLineNumbers() {

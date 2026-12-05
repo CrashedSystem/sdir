@@ -73,6 +73,8 @@ public final class MainActivity extends Activity {
     private boolean drawerOpen;
     /** False when the current folder is inside a read-only root (the Termux data directory). */
     private boolean writableHere = true;
+    /** The machine being browsed, or null for this phone. */
+    private String currentHost;
     /** Files waiting for a folder to be pasted into. Lives as long as the screen does. */
     private final Clipboard clipboard = new Clipboard();
     /** Open tabs, in strip order. Never empty: closing the last one opens the start folder. */
@@ -313,6 +315,21 @@ public final class MainActivity extends Activity {
                         Kinds.iconForPlace(place.icon), null));
             }
 
+            // The remote machines are fetched alongside the places; a host that cannot be
+            // reached must not stop the drawer from drawing, so a failure here is empty.
+            java.util.List<Api.Host> hosts;
+            try {
+                hosts = api.hosts();
+            } catch (Exception e) {
+                hosts = java.util.Collections.emptyList();
+            }
+            if (!hosts.isEmpty()) {
+                placeList.addView(sectionHeader("다른 컴퓨터"));
+                for (Api.Host h : hosts) {
+                    placeList.addView(placeRow(h.label, null, R.drawable.ic_remote, h));
+                }
+            }
+
             placeList.addView(sectionHeader("고정한 폴더"));
             if (pins.isEmpty()) {
                 TextView hint = new TextView(this);
@@ -352,6 +369,19 @@ public final class MainActivity extends Activity {
         TextView labelView = row.findViewById(R.id.placeLabel);
         iconView.setImageResource(icon);
         labelView.setText(label);
+
+        if (pin instanceof Api.Host) {
+            Api.Host host = (Api.Host) pin;
+            labelView.setTextColor(getColor(R.color.fg));
+            row.setOnClickListener(v -> {
+                closeDrawer();
+                currentHost = host.name;
+                trail.clear();
+                trail.push("");
+                load("");
+            });
+            return row;
+        }
 
         boolean isPinAction = pin instanceof String;
         if (isPinAction) {
@@ -458,7 +488,7 @@ public final class MainActivity extends Activity {
         empty.setVisibility(View.GONE);
         final String requested = path;
         Io.read(
-                () -> api.list(requested, prefs.sort(), prefs.hidden()),
+                () -> api.list(currentHost, requested, prefs.sort(), prefs.hidden()),
                 listing -> {
                     spinner.setVisibility(View.GONE);
                     currentPath = listing.path;
@@ -475,9 +505,13 @@ public final class MainActivity extends Activity {
                     tileAdapter.setItems(listing.entries);
                     galleryAdapter.setThumbs(thumbs);
                     galleryAdapter.setItems(listing.entries);
-                    title.setText(listing.name == null || listing.name.isEmpty()
-                            ? "sdir" : listing.name);
-                    buildCrumbs(listing.path);
+                    String label = listing.name == null || listing.name.isEmpty()
+                            ? "sdir" : listing.name;
+                    if (listing.isRemote()) {
+                        label = label + "  ·  " + listing.host;
+                    }
+                    title.setText(label);
+                    buildCrumbs(listing.isRemote() ? listing.path : listing.path);
                     updateEmpty(listing.entries.isEmpty());
                     applyLayout();
                     updateWritable(listing.path);
@@ -591,6 +625,13 @@ public final class MainActivity extends Activity {
      * not in the Termux data directory that the breadcrumb can reach.
      */
     private void updateWritable(String path) {
+        if (currentHost != null) {
+            // A remote folder is writable if the remote user can write; the daemon cannot know
+            // that without trying, so the actions are offered and the error, if any, comes back
+            // from ssh - which is the only authority anyway.
+            writableHere = true;
+            return;
+        }
         String p = path == null ? "" : path;
         boolean home = p.startsWith("/data/data/com.termux/files/home");
         boolean shared = p.startsWith("/storage/emulated/0");
@@ -837,7 +878,7 @@ public final class MainActivity extends Activity {
 
     /** Open `path` directly when it is a file; otherwise list it. */
     private void openPathIfFile(String path) {
-        Io.read(() -> api.list(path, prefs.sort(), prefs.hidden()), listing -> {
+        Io.read(() -> api.list(null, path, prefs.sort(), prefs.hidden()), listing -> {
             if (listing.parent != null && !listing.parent.equals(listing.path)) {
                 trail.push(listing.parent);
             }

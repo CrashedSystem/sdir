@@ -93,7 +93,21 @@ final class Api {
         String name;
         int dirs;
         int files;
+        /** Non-null when this listing is on another machine; null for the phone. */
+        String host;
         final List<Entry> entries = new ArrayList<>();
+
+        boolean isRemote() {
+            return host != null && !host.isEmpty();
+        }
+    }
+
+    /** A machine reachable over SFTP: the Pi, a PC, anything with ssh. */
+    static final class Host {
+        String name;
+        String label;
+        String target;
+        int port;
     }
 
     static final class Pin {
@@ -135,12 +149,22 @@ final class Api {
 
     // ------------------------------------------------------------------ calls
 
-    Listing list(String path, String sort, boolean hidden) throws IOException {
-        JSONObject o = get("/api/list", "path", path, "sort", sort, "hidden", hidden ? "1" : "0");
+    /**
+     * A folder listing, local or remote.
+     *
+     * <p>`host` null means the phone. A remote listing goes through the same shape on purpose:
+     * the list, the crumb and the adapters have no idea which machine they are showing, so
+     * there is one browser, not two.
+     */
+    Listing list(String host, String path, String sort, boolean hidden) throws IOException {
+        JSONObject o = host == null || host.isEmpty()
+                ? get("/api/list", "path", path, "sort", sort, "hidden", hidden ? "1" : "0")
+                : get("/api/hosts/list", "host", host, "path", path);
         Listing out = new Listing();
         out.path = o.optString("path");
         out.parent = o.isNull("parent") ? null : o.optString("parent", null);
         out.name = o.optString("name");
+        out.host = o.isNull("host") ? null : o.optString("host", null);
         out.dirs = o.optInt("dirs");
         out.files = o.optInt("files");
         JSONArray arr = o.optJSONArray("entries");
@@ -163,6 +187,22 @@ final class Api {
             place.icon = r.optString("icon");
             place.exists = r.optBoolean("exists");
             out.add(place);
+        }
+        return out;
+    }
+
+    List<Host> hosts() throws IOException {
+        JSONObject o = get("/api/hosts");
+        List<Host> out = new ArrayList<>();
+        JSONArray arr = o.optJSONArray("hosts");
+        for (int i = 0; arr != null && i < arr.length(); i++) {
+            JSONObject r = arr.optJSONObject(i);
+            Host h = new Host();
+            h.name = r.optString("name");
+            h.label = r.optString("label");
+            h.target = r.optString("target");
+            h.port = r.optInt("port", 22);
+            out.add(h);
         }
         return out;
     }

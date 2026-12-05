@@ -150,7 +150,7 @@ final class FolderPicker {
     private static void load(Api api, FoldAdapter adapter, String path, TextView here,
                              ProgressBar spinner) {
         spinner.setVisibility(View.VISIBLE);
-        Io.read(() -> api.list(path, "name", false), listing -> {
+        Io.read(() -> api.list(null, path, "name", false), listing -> {
             spinner.setVisibility(View.GONE);
             adapter.current = listing.path;
             adapter.parent = listing.parent;

@@ -67,6 +67,7 @@ public final class EditorActivity extends Activity {
     private TextView position;
     private View findBar;
     private Gutter gutter;
+    private TextView placeholder;
     private TextView sizeLabel;
     private FrameLayout editorHost;
     /** Non-null only while wrapping is off. */
@@ -317,7 +318,8 @@ public final class EditorActivity extends Activity {
 
     /** Change the editor's text size, remember it, and show it in the bar. */
     private void changeFontSize(int delta) {
-        int size = Math.max(4, Math.min(28, prefs.editorFontSize() + delta));
+        int size = Math.max(Prefs.MIN_FONT_SP,
+                Math.min(Prefs.MAX_FONT_SP, prefs.editorFontSize() + delta));
         prefs.editorFontSize(size);
         editor.setTextSize(size);
         if (gutter != null) {
@@ -830,9 +832,15 @@ public final class EditorActivity extends Activity {
         Io.read(() -> api.read(path, MAX_EDIT_BYTES), bytes -> {
             loaded = new String(bytes, StandardCharsets.UTF_8);
             if (loaded.indexOf('\0') >= 0) {
+                // A binary file in a text editor is a screen of nothing with a status line
+                // saying why. Say it where the eye already is, and say what to do instead.
                 loaded = "";
                 editor.setEnabled(false);
-                status.setText("바이너리 파일이라 편집할 수 없습니다");
+                editor.setVisibility(View.GONE);
+                status.setText("바이너리 파일 · " + Fmt.size(bytes.length));
+                showPlaceholder("바이너리 파일입니다\n\n"
+                        + "텍스트가 아니므로 편집할 수 없습니다.\n"
+                        + "다른 앱으로 열려면 목록에서 이 파일을 길게 눌러 '앱으로 열기'를 쓰세요.");
                 return;
             }
             applying = true;
@@ -848,6 +856,29 @@ public final class EditorActivity extends Activity {
             status.setText("열 수 없습니다: " + error.getMessage());
             editor.setEnabled(false);
         });
+    }
+
+    /**
+     * A centred message in place of the editor.
+     *
+     * <p>For the two cases where there is nothing to edit: a binary file, and an empty one. Both
+     * used to leave a blank page, which reads as a failure rather than a fact.
+     */
+    private void showPlaceholder(String message) {
+        if (placeholder != null) {
+            placeholder.setText(message);
+            return;
+        }
+        placeholder = new TextView(this);
+        placeholder.setText(message);
+        placeholder.setTextColor(getColor(R.color.fg_faint));
+        placeholder.setTextSize(13);
+        placeholder.setGravity(Gravity.CENTER);
+        placeholder.setPadding(dp(32), dp(28), dp(32), dp(28));
+        placeholder.setLineSpacing(dp(4), 1.1f);
+        editorHost.addView(placeholder, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private void updateStatus() {

@@ -9,6 +9,7 @@ mod config;
 mod extract;
 mod http;
 mod pins;
+mod remote;
 mod thumb;
 
 use std::fs;

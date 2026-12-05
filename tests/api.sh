@@ -202,6 +202,24 @@ else
   echo "  SKIP  내부 저장소 (CI 러너에 없음)"
 fi
 
+# Remote hosts. The list is configuration and always available; a listing needs the network, so
+# it is only asserted when the host answers.
+resp=$(curl -s "${auth[@]}" "$BASE/api/hosts" | jq -r '.hosts | length > 0')
+check "원격 호스트 목록이 있다" "true" "$resp"
+
+resp=$(curl -s "${auth[@]}" "$BASE/api/hosts/list?host=nosuchhost" | jq -r .error)
+check "없는 호스트는 not_found" "not_found" "$resp"
+
+# Pi is reachable at indev.asuscomm.com:2222; on a CI runner it is not, so skip rather than fail.
+if command -v sftp >/dev/null 2>&1 && timeout 12 sftp -b /dev/null -P 2222 \
+    -o BatchMode=yes -o ConnectTimeout=6 -o StrictHostKeyChecking=accept-new \
+    pi@indev.asuscomm.com >/dev/null 2>&1; then
+  resp=$(curl -s --max-time 30 "${auth[@]}" "$BASE/api/hosts/list?host=pi" | jq -r '.entries | length > 0')
+  check "Pi 원격 목록이 나온다" "true" "$resp"
+else
+  echo "  SKIP  Pi 원격 (여기서 접속 불가)"
+fi
+
 resp=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" "$BASE/api/nothing-here")
 check "없는 경로는 404" "404" "$resp"
 
