@@ -14,6 +14,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -66,7 +67,9 @@ public final class EditorActivity extends Activity {
     private TextView position;
     private View findBar;
     private TextView gutter;
-    private HorizontalScrollView horizontal;
+    private FrameLayout editorHost;
+    /** Non-null only while wrapping is off. */
+    private HorizontalScrollView editorHorizontal;
     private EditText findInput;
     private EditText replaceInput;
     private TextView findCount;
@@ -157,15 +160,17 @@ public final class EditorActivity extends Activity {
         // Tab and shift-tab arrive here rather than as text, so indentation can be inserted.
         editor.setOnKeyListener((v, keyCode, event) -> onEditorKey(keyCode, event));
 
-        // Horizontal scrolling matters here: a long line is the normal case in a config file or
-        // a log, and a phone is ~40 columns wide. The editor is given an unbounded width inside
-        // the HorizontalScrollView, so a line is one row that can be dragged sideways rather
-        // than wrapped at a column the file never had. Wrapping would also break the line
-        // numbers a reader counts by.
+        // Wrapping cannot be done from inside a HorizontalScrollView.
+        //
+        // HorizontalScrollView measures its child with an UNSPECIFIED width - that is the whole
+        // point of it - so a MATCH_PARENT layout param on the editor is ignored and the text
+        // view is always as wide as its longest line. Setting fillViewport and changing the
+        // param therefore did nothing, which is why the wrap toggle appeared not to work.
+        //
+        // So the container is a plain FrameLayout, and the editor is added to it directly. The
+        // horizontal scroller is only created when wrapping is off.
         ScrollView vertical = new ScrollView(this);
-        horizontal = new HorizontalScrollView(this);
-        horizontal.setHorizontalScrollBarEnabled(false);
-        horizontal.setFillViewport(true);
+        editorHost = new FrameLayout(this);
         // The gutter is pinned outside the horizontal scroll, so scrolling a long line sideways
         // does not scroll the line numbers away.
         LinearLayout body = new LinearLayout(this);
@@ -183,9 +188,9 @@ public final class EditorActivity extends Activity {
         body.addView(gutter, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        horizontal.addView(editor, new HorizontalScrollView.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        body.addView(horizontal, new LinearLayout.LayoutParams(
+        editorHost.addView(editor, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        body.addView(editorHost, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         vertical.addView(body);
         root.addView(vertical, new LinearLayout.LayoutParams(
@@ -290,7 +295,7 @@ public final class EditorActivity extends Activity {
 
     /** Change the editor's text size and remember it. */
     private void changeFontSize(int delta) {
-        int size = Math.max(9, Math.min(24, prefs.editorFontSize() + delta));
+        int size = Math.max(4, Math.min(28, prefs.editorFontSize() + delta));
         prefs.editorFontSize(size);
         editor.setTextSize(size);
         if (gutter != null) {
@@ -350,19 +355,46 @@ public final class EditorActivity extends Activity {
         toast(prefs.wrapLines() ? "줄바꿈 켜짐" : "줄바꿈 꺼짐");
     }
 
+    /**
+     * Switch the editor between wrapping and horizontal scrolling.
+     *
+     * <p>The two are different containers, not a flag: a HorizontalScrollView measures its child
+     * with an unbounded width, so text inside one can never wrap. Wrapping needs the editor to
+     * be a direct child of a width-bounded parent, which means removing and re-adding it, not
+     * changing a layout param.
+     */
     private void applyWrap() {
         boolean wrap = prefs.wrapLines();
         editor.setHorizontallyScrolling(!wrap);
-        // A wrapped editor must not be wider than the screen, or it wraps at the wrong place
-        // - the HorizontalScrollView's unbounded width is exactly what prevents wrapping.
-        horizontal.setFillViewport(wrap);
-        ViewGroup.LayoutParams lp = editor.getLayoutParams();
-        if (lp instanceof HorizontalScrollView.LayoutParams) {
-            lp.width = wrap ? ViewGroup.LayoutParams.MATCH_PARENT
-                    : ViewGroup.LayoutParams.WRAP_CONTENT;
-            editor.setLayoutParams(lp);
+
+        // Take the editor out of whatever currently holds it.
+        ViewGroup current = (ViewGroup) editor.getParent();
+        if (current != null) {
+            current.removeView(editor);
         }
-        editor.setMinWidth(wrap ? 0 : 0);
+        editorHost.removeAllViews();
+
+        if (wrap) {
+            // Bounded width: the editor fills the host and wraps at the screen edge.
+            editorHost.addView(editor, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            editorHorizontal = null;
+        } else {
+            // Unbounded width inside a scroller: one row per line, dragged sideways.
+            editorHorizontal = new HorizontalScrollView(this);
+            editorHorizontal.setHorizontalScrollBarEnabled(false);
+            editorHorizontal.addView(editor, new HorizontalScrollView.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            editorHost.addView(editorHorizontal, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        // The editor was detached, so the cursor and the focus have to be put back.
+        int at = Math.min(editor.getSelectionStart(), editor.getText().length());
+        editor.requestFocus();
+        editor.setSelection(Math.max(0, at));
     }
 
     /**

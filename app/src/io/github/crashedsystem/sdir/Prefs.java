@@ -124,13 +124,20 @@ final class Prefs {
         prefs.edit().putString(KEY_INDENT, (value == null ? Edit.Indent.TAB : value).name()).apply();
     }
 
-    /** Editor text size in sp. 12 is small enough for code, 20 is large-print. */
+    /**
+     * Editor text size in sp.
+     *
+     * <p>The range runs from 4 to 28 because both ends are real: 4sp fits about 120 columns of
+     * monospace on a phone, which is what a fixed-width table or an ASCII diagram needs, and
+     * 28sp is a reading size for someone who does not want to zoom the whole screen. Clamping to
+     * a "reasonable" middle — 9 to 24 — is a limit with no argument behind it.
+     */
     int editorFontSize() {
         return prefs.getInt(KEY_FONT, 13);
     }
 
     void editorFontSize(int sp) {
-        prefs.edit().putInt(KEY_FONT, Math.max(9, Math.min(24, sp))).apply();
+        prefs.edit().putInt(KEY_FONT, Math.max(4, Math.min(28, sp))).apply();
     }
 
     /** Whether the editor shows a line-number gutter. Off by default: it costs width. */
