@@ -7,6 +7,7 @@
 #   sdir --token          print the token the app reads
 #   sdir --status         is the daemon up
 #   sdir --stop           stop the daemon
+#   sdir --sftp           how to reach this phone over SFTP from another computer
 #
 # Why a command and not just a launcher icon: the place a file manager is most useful is right
 # after `cd` into a deep folder and not wanting to tap through six levels. `sdir` closes that
@@ -77,6 +78,36 @@ case "${1:-}" in
 		;;
 	--stop)
 		exec "$BIN" stop
+		;;
+	--sftp|-S)
+		# Print what another machine needs to connect. The address changes per tailnet, and the
+		# port is 8022 because the default 22 needs root.
+		addr=$(ifconfig 2>/dev/null | awk '/^tun[0-9]+:/{f=1;next}/^[a-z0-9]+:/{f=0}f&&/inet /{print $2;exit}')
+		if [ -z "$addr" ]; then
+			die "테일넷 주소가 없습니다. Tailscale 을 켜세요"
+		fi
+		if ! sv status sshd 2>/dev/null | grep -q '^run:'; then
+			die "sshd 가 실행 중이 아닙니다: sv up sshd"
+		fi
+		cat <<EOF
+이 기기로 SFTP 접속:
+
+  호스트  $addr
+  포트    8022
+  사용자  $(id -un)
+  경로    $HOME  (그리고 /storage/emulated/0)
+
+명령 예:
+
+  sftp -P 8022 $(id -un)@$addr
+  rsync -av --rsh="ssh -p 8022" ./build/ $(id -un)@$addr:$HOME/projects/sdir/
+
+Finder  서버에 연결: sftp://$(id -un)@$addr    (포트는 8022 로)
+Windows  WinSCP 또는 사이버덕: host $addr, port 8022, SFTP
+
+키 인증만 허용합니다. 다른 기기의 공개키를 ~/.ssh/authorized_keys 에 넣으세요.
+EOF
+		exit 0
 		;;
 	--help|-h)
 		sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'

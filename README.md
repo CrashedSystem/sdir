@@ -132,6 +132,33 @@ ln -sfn ~/projects/sdir/bin/sdir $PREFIX/bin/sdir
 
 `preview` 는 `dir` `image` `video` `audio` `text` `code` `archive` `pdf` `none` 중 하나다.
 
+## 다른 컴퓨터에서 접속 (SFTP)
+
+폰을 파일 서버로 쓴다. Termux 의 sshd + sftp-server 를 그대로 쓰고, 새로 만든 것은 없다.
+
+```bash
+sdir --sftp        # 주소·포트·사용자·예시 명령을 출력
+```
+
+| | |
+|---|---|
+| 호스트 | 테일넷 주소 (Tailscale `100.x.y.z`) |
+| 포트 | 8022 — 22 는 root 가 필요하다 |
+| 인증 | 공개키만. `~/.ssh/authorized_keys` |
+
+**테일넷에만 리슨한다.** `$PREFIX/var/service/sshd/run` 이 `ListenAddress` 를 테일넷 주소로
+고정하므로 LAN 에서는 열리지 않는다.
+
+**인터페이스 이름을 고정하지 않는다.** Tailscale 은 재로그인 후 `tun0`, 재인증 후 `tun1` 을
+만든다. 스크립트가 `tun0` 만 찾던 시절에는 재인증 뒤로 sshd 가 5초마다 재시도만 하고
+영원히 뜨지 않았다. 지금은 `tun*` 중 IPv4 가 있는 첫 인터페이스를 쓴다.
+
+키 등록:
+
+```bash
+cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+```
+
 ## 토큰 전달 — 공용 폴더를 쓰지 않는다
 
 초기 구현은 토큰을 `/sdcard/Download/sdir-token` 에 썼다. **틀렸다.** 공용 저장소에는 앱별
