@@ -129,7 +129,7 @@ public final class MainActivity extends Activity {
         searchScope = findViewById(R.id.searchScope);
         tabStrip = findViewById(R.id.tabStrip);
         tabStripScroll = findViewById(R.id.tabStripScroll);
-        findViewById(R.id.btnRefresh).setOnClickListener(v -> load(currentPath, true));
+        findViewById(R.id.btnRefresh).setOnClickListener(v -> reload());
         pasteBar = findViewById(R.id.pasteBar);
         pasteHint = findViewById(R.id.pasteHint);
         findViewById(R.id.pasteGo).setOnClickListener(v -> paste());
@@ -297,7 +297,7 @@ public final class MainActivity extends Activity {
                         case "shared": prefs.startMode(Prefs.StartMode.SHARED); break;
                         case "fullpath":
                             prefs.fullPath(!prefs.fullPath());
-                            load(currentPath, true);
+                            reload();
                             break;
                         case "system": promptSystemAccess(); break;
                         default: return;
@@ -579,6 +579,25 @@ public final class MainActivity extends Activity {
     private void load(String path) {
         systemMode = false;
         load(path, false);
+    }
+
+    /**
+     * Reload whatever is on screen, in whichever mode it was loaded.
+     *
+     * <p>Every call site used to say `load(currentPath, true)`, which clears systemMode and asks
+     * the local endpoint - so refreshing a system folder answered "allowed range" for a path the
+     * user had just been looking at. One method, so the mode cannot be lost by accident.
+     */
+    private void reload() {
+        reload(true);
+    }
+
+    private void reload(boolean keepSelection) {
+        if (systemMode) {
+            loadSystem(currentPath);
+        } else {
+            load(currentPath, keepSelection);
+        }
     }
 
     private void load(String path, boolean keepSelection) {
@@ -1106,9 +1125,9 @@ public final class MainActivity extends Activity {
             if (dest != null && !dest.isEmpty()) {
                 enter(dest);
             } else {
-                load(currentPath, true);
+                reload();
             }
-        }, ignored -> load(currentPath, true));
+        }, ignored -> reload());
     }
 
     private void showInfo(Api.Entry entry) {
@@ -1225,7 +1244,7 @@ public final class MainActivity extends Activity {
                             promptNewFile();
                             break;
                         case "sort": cycleSort(); break;
-                        case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
+                        case "hidden": prefs.hidden(!prefs.hidden()); reload(); break;
                         case "newTab": openTab(currentPath); break;
                         case "conn": showConnection(); break;
                         default: break;
@@ -1527,7 +1546,7 @@ public final class MainActivity extends Activity {
                 }
             });
             updatePasteBar();
-            load(currentPath, true);
+            reload();
             if (failed.isEmpty()) {
                 toast(done + "개를 " + (cut ? "옮겼습니다" : "붙여넣었습니다"));
             } else {
@@ -1571,7 +1590,7 @@ public final class MainActivity extends Activity {
             default: next = "name"; break;
         }
         prefs.sort(next);
-        load(currentPath, true);
+        reload();
         toast("정렬: " + sortLabel(next));
     }
 
@@ -1704,7 +1723,7 @@ public final class MainActivity extends Activity {
             api.mkdir(currentHost, currentPath, name);
             return name;
         }, created -> {
-            load(currentPath, true);
+            reload();
             toast("폴더를 만들었습니다: " + created);
         }, error -> showError("폴더를 만들 수 없습니다", error)));
     }
@@ -1717,7 +1736,7 @@ public final class MainActivity extends Activity {
             api.writeText(currentPath + "/" + name, "", false);
             return name;
         }, created -> {
-            load(currentPath, true);
+            reload();
             toast("파일을 만들었습니다: " + created);
         }, error -> showError("파일을 만들 수 없습니다", error)));
     }
@@ -1757,7 +1776,7 @@ public final class MainActivity extends Activity {
                         return targets.size();
                     }, count -> {
                         clearSelection();
-                        load(currentPath, true);
+                        reload();
                         toast(count + "개를 지웠습니다");
                     }, error -> showError("삭제할 수 없습니다", error));
                 })
@@ -1794,6 +1813,12 @@ public final class MainActivity extends Activity {
      * the answer are on screen together - which is the whole point of searching.
      */
     private void openSearch() {
+        if (systemMode) {
+            // The search index is the daemon's roots; a system path is outside them by design.
+            // Saying that is better than a query that answers 403.
+            toast("시스템 폴더에서는 검색을 지원하지 않습니다");
+            return;
+        }
         toolbar.setVisibility(View.GONE);
         searchBar.setVisibility(View.VISIBLE);
         searchScope.setText(Search.scopeLabel(currentPath));
@@ -1815,7 +1840,7 @@ public final class MainActivity extends Activity {
         lastQuery = null;
         if (query != null) {
             searching = false;
-            load(currentPath, true);
+            reload();
         }
         android.view.inputmethod.InputMethodManager ime =
                 (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
