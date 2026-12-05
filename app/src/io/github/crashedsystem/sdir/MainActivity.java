@@ -1025,6 +1025,8 @@ public final class MainActivity extends Activity {
                 .item("hidden", prefs.hidden() ? "숨김 파일 숨기기" : "숨김 파일 보기",
                         null, R.drawable.ic_eye)
                 .item("newTab", "새 탭", "지금 폴더로", R.drawable.ic_tab)
+                .item("term", "터미널 경로 복사", "cd '<지금 폴더>'",
+                        R.drawable.ic_terminal)
                 .item("conn", "연결 상태", "포트 " + prefs.port(), R.drawable.ic_status)
                 .show(id -> {
                     switch (id) {
@@ -1047,6 +1049,7 @@ public final class MainActivity extends Activity {
                         case "sort": cycleSort(); break;
                         case "hidden": prefs.hidden(!prefs.hidden()); load(currentPath); break;
                         case "newTab": openTab(currentPath); break;
+                        case "term": copyPathForTerminal(); break;
                         case "conn": showConnection(); break;
                         default: break;
                     }
@@ -1361,6 +1364,26 @@ public final class MainActivity extends Activity {
         prefs.sort(next);
         load(currentPath, true);
         toast("정렬: " + sortLabel(next));
+    }
+
+    /**
+     * Copy the folder's path, for pasting into a terminal.
+     *
+     * <p>Opening a terminal at this folder was the goal, and it cannot be done from here: fterm
+     * takes no intent for a starting directory, and Android blocks a background app from
+     * launching another app's activity anyway (the same restriction that made `sdir` report
+     * success while nothing opened). Adding the intent to fterm means a change to another
+     * project, and its MainActivity has a line budget with three lines of room.
+     *
+     * <p>So the honest thing: give the path, in the form a shell can use. `cd '<path>'` with
+     * single quotes, which is what survives a folder named `my files` or `it's`.
+     */
+    private void copyPathForTerminal() {
+        String quoted = "cd '" + currentPath.replace("'", "'\\''") + "'";
+        android.content.ClipboardManager cm =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("path", quoted));
+        toast("복사했습니다: " + quoted);
     }
 
     private void showConnection() {
