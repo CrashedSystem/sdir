@@ -66,7 +66,8 @@ public final class EditorActivity extends Activity {
     private TextView status;
     private TextView position;
     private View findBar;
-    private TextView gutter;
+    private Gutter gutter;
+    private TextView sizeLabel;
     private FrameLayout editorHost;
     /** Non-null only while wrapping is off. */
     private HorizontalScrollView editorHorizontal;
@@ -111,7 +112,7 @@ public final class EditorActivity extends Activity {
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         editor.setHorizontallyScrolling(true);
-        editor.setPadding(dp(14), dp(10), dp(14), dp(14));
+        editor.setPadding(dp(12), dp(6), dp(12), dp(8));
         editor.addTextChangedListener(new TextWatcher() {
             private String before = "";
             private int beforeCursor;
@@ -136,14 +137,12 @@ public final class EditorActivity extends Activity {
                         int at = Math.max(0, Math.min(beforeCursor, s.length() - 1));
                         if (s.charAt(at) == '\n') {
                             kind = "newline";
-                            // A newline typed through the IME bypasses onEditorKey; indent it
-                            // here so both routes produce the same document.
-                            String indent = Edit.indentForNewLine(before, at, prefs.indent());
-                            if (!indent.isEmpty()) {
-                                applying = true;
-                                s.insert(at + 1, indent);
-                                applying = false;
-                            }
+                            // No indent here. The key handler already inserts "\n" + indent in
+                            // one edit; doing it again from the watcher inserted a second copy,
+                            // one character to the wrong side, and that is why opening a file
+                            // showed "변경됨" and one extra byte before anything was typed.
+                            // An IME that sends Enter as text goes through the key handler too,
+                            // because a soft keyboard sends a key event for it.
                         }
                     }
                     undo.record(before, beforeCursor, System.currentTimeMillis(), kind);
@@ -154,7 +153,9 @@ public final class EditorActivity extends Activity {
                     updateStatus();
                 }
                 updatePosition();
-                renderGutter();
+                if (gutter != null) {
+                    gutter.invalidate();
+                }
             }
         });
         // Tab and shift-tab arrive here rather than as text, so indentation can be inserted.
@@ -176,14 +177,13 @@ public final class EditorActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
 
-        gutter = new TextView(this);
-        gutter.setTypeface(Typeface.MONOSPACE);
-        gutter.setTextSize(prefs.editorFontSize() - 2);
+        // The gutter draws from the editor's layout, so it cannot drift: see Gutter.java. It is
+        // a view that paints, not a second TextView laying out its own text.
+        gutter = new Gutter(this, editor);
+        gutter.setTextSize(prefs.editorFontSize());
         gutter.setTextColor(getColor(R.color.fg_faint));
-        gutter.setBackgroundColor(getColor(R.color.bg_elev));
-        gutter.setGravity(Gravity.TOP | Gravity.END);
-        gutter.setPadding(dp(8), dp(10), dp(8), dp(14));
-        gutter.setLineSpacing(0f, 1.08f);
+        gutter.setPadding(dp(6), 0, dp(6), 0);
+        editor.setLineSpacing(0f, 1.08f);
         gutter.setVisibility(prefs.showLineNumbers() ? View.VISIBLE : View.GONE);
         body.addView(gutter, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -206,17 +206,34 @@ public final class EditorActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setBackgroundColor(getColor(R.color.bg_elev));
-        bar.setPadding(dp(14), dp(5), dp(14), dp(6));
+        bar.setPadding(dp(10), dp(3), dp(10), dp(3));
 
         status = new TextView(this);
-        status.setTextColor(getColor(R.color.fg_faint));
-        status.setTextSize(10);
+        status.setTextColor(getColor(R.color.fg_dim));
+        status.setTextSize(12);
+        status.setMaxLines(1);
+        status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(status, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // Font size, as a number between two arrows, sitting in the status bar. It was a toast
+        // on every tap, which meant the new size appeared as a message that then vanished and
+        // covered the text being resized. A number that is always there says the same thing
+        // without ever hiding the page.
+        bar.addView(sizeButton("−", -1));
+        sizeLabel = new TextView(this);
+        sizeLabel.setTextColor(getColor(R.color.fg));
+        sizeLabel.setTextSize(12);
+        sizeLabel.setGravity(Gravity.CENTER);
+        sizeLabel.setPadding(dp(2), 0, dp(2), 0);
+        sizeLabel.setMinWidth(dp(30));
+        bar.addView(sizeLabel);
+        bar.addView(sizeButton("+", 1));
+
         position = new TextView(this);
-        position.setTextColor(getColor(R.color.fg_faint));
-        position.setTextSize(10);
+        position.setTextColor(getColor(R.color.fg_dim));
+        position.setTextSize(12);
+        position.setPadding(dp(8), 0, dp(2), 0);
         bar.addView(position);
         root.addView(bar);
 
@@ -224,7 +241,7 @@ public final class EditorActivity extends Activity {
         Insets.applyWithIme(root);
         setContentView(root);
         applyWrap();
-        renderGutter();
+        updateSizeLabel();
         load();
     }
 
@@ -234,14 +251,14 @@ public final class EditorActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        bar.setPadding(dp(2), dp(3), dp(2), dp(3));
         bar.setBackgroundColor(getColor(R.color.bg_elev));
 
         TextView back = new TextView(this);
         back.setText("‹");
         back.setTextSize(26);
         back.setTextColor(getColor(R.color.accent));
-        back.setPadding(dp(10), 0, dp(10), 0);
+        back.setPadding(dp(8), 0, dp(6), 0);
         back.setOnClickListener(v -> tryFinish());
         bar.addView(back);
 
@@ -273,43 +290,50 @@ public final class EditorActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setBackgroundColor(getColor(R.color.bg_row));
-        row.setPadding(dp(6), dp(3), dp(6), dp(3));
+        row.setPadding(dp(4), dp(2), dp(4), dp(2));
 
         row.addView(key("Tab", v -> insertTab(false)));
         row.addView(key("⇤ Tab", v -> insertTab(true)));
-
-        // Font size lives here rather than in a menu: it is adjusted while reading, often, and a
-        // menu is two taps and a dialog away from the thing you are trying to read.
-        row.addView(spacer());
-        row.addView(key("A−", v -> changeFontSize(-1)));
-        row.addView(key("A+", v -> changeFontSize(1)));
-
         return row;
     }
 
-    private View spacer() {
-        View view = new View(this);
-        view.setLayoutParams(new LinearLayout.LayoutParams(0, 1, 1f));
+    /** A small tappable char for the status bar. */
+    private View sizeButton(String label, int delta) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextSize(18);
+        view.setTextColor(getColor(R.color.accent));
+        view.setGravity(Gravity.CENTER);
+        // 30dp square: a hit target a finger can find without looking, in a bar that is
+        // otherwise text.
+        view.setMinWidth(dp(30));
+        view.setPadding(dp(6), 0, dp(6), 0);
+        view.setOnClickListener(v -> changeFontSize(delta));
         return view;
     }
 
-    /** Change the editor's text size and remember it. */
+    /** Change the editor's text size, remember it, and show it in the bar. */
     private void changeFontSize(int delta) {
         int size = Math.max(4, Math.min(28, prefs.editorFontSize() + delta));
         prefs.editorFontSize(size);
         editor.setTextSize(size);
         if (gutter != null) {
-            gutter.setTextSize(Math.max(8, size - 2));
-            renderGutter();
+            gutter.setTextSize(size);
         }
-        toast("글자 " + size + "sp");
+        updateSizeLabel();
+    }
+
+    private void updateSizeLabel() {
+        if (sizeLabel != null) {
+            sizeLabel.setText(prefs.editorFontSize() + "sp");
+        }
     }
 
     private View action(String label, int icon, View.OnClickListener onClick) {
         TextView view = new TextView(this);
         view.setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0);
         view.setContentDescription(label);
-        view.setPadding(dp(10), dp(6), dp(10), dp(6));
+        view.setPadding(dp(8), dp(4), dp(8), dp(4));
         view.setOnClickListener(onClick);
         return view;
     }
@@ -333,7 +357,6 @@ public final class EditorActivity extends Activity {
                             prefs.showLineNumbers(!prefs.showLineNumbers());
                             gutter.setVisibility(prefs.showLineNumbers()
                                     ? View.VISIBLE : View.GONE);
-                            renderGutter();
                             break;
                         default: break;
                     }
@@ -397,33 +420,6 @@ public final class EditorActivity extends Activity {
         editor.setSelection(Math.max(0, at));
     }
 
-    /**
-     * Draw the line numbers.
-     *
-     * <p>A separate TextView beside the editor rather than a prefix inside the text: a number
-     * in the document would be edited, copied and saved back into the file.
-     */
-    private void renderGutter() {
-        if (gutter == null || gutter.getVisibility() != View.VISIBLE) {
-            return;
-        }
-        String text = editor.getText().toString();
-        int lines = 1;
-        for (int i = 0; i < text.length(); i++) {
-            if (text.charAt(i) == '\n') {
-                lines++;
-            }
-        }
-        StringBuilder out = new StringBuilder(lines * 3);
-        for (int i = 1; i <= lines; i++) {
-            out.append(i);
-            if (i < lines) {
-                out.append('\n');
-            }
-        }
-        gutter.setText(out.toString());
-    }
-
     private View key(String label, View.OnClickListener onClick) {
         TextView view = new TextView(this);
         view.setText(label);
@@ -431,9 +427,9 @@ public final class EditorActivity extends Activity {
         view.setTypeface(Typeface.MONOSPACE);
         view.setTextColor(getColor(R.color.fg));
         view.setGravity(Gravity.CENTER);
-        view.setPadding(dp(14), dp(8), dp(14), dp(8));
+        view.setPadding(dp(16), dp(7), dp(16), dp(7));
         view.setBackgroundResource(R.drawable.key_bg);
-        view.setMinimumWidth(dp(44));
+        view.setMinimumWidth(dp(52));
         view.setOnClickListener(onClick);
         return view;
     }
@@ -574,8 +570,10 @@ public final class EditorActivity extends Activity {
             String text = editor.getText().toString();
             String indent = Edit.indentForNewLine(text, at, prefs.indent());
             int to = editor.getSelectionEnd();
+            applying = true;
             editor.getText().replace(Math.min(at, to), Math.max(at, to),
                     "\n" + indent);
+            applying = false;
             return true;
         }
 
