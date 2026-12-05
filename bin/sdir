@@ -41,22 +41,23 @@ find_binary() {
 	return 1
 }
 
-# How to start an activity, in order of preference.
+# How to start an activity, in order of what actually works.
 #
-# `am` from the termux-am package is the answer for an ordinary user: it is a small app that
-# Termux ships which forwards the am command to Android under Termux's own uid. It needs no
-# root, no Shizuku, no USB cable. That was the whole reason this script used to require rish,
-# and the requirement was wrong - `am` has been installed here all along.
+# rish first. It is not a convenience: `am` from termux-am is refused. Measured on Android 17
+# with this app, `am start` prints a successful Intent and the activity never appears, because
+# the launch crosses from Termux's uid into another app and Android 14+ blocks that unless
+# something with more privilege does it. rish runs as the shell uid, which is exempt - the same
+# exemption that hid this bug from every test I ran through rish before switching to `am`.
 #
-# rish and adb stay as fallbacks for a device where termux-am is missing: they are strictly
-# more capable, just fussier to set up.
+# `am` is kept as a fallback so a device without Shizuku is not stuck, but it will often fail
+# silently, which is why the launch is checked afterwards (below).
 starter() {
-	if [ -x "$PREFIX/bin/am" ] || command -v am >/dev/null 2>&1; then
-		echo "am"
-	elif command -v rish >/dev/null 2>&1; then
+	if command -v rish >/dev/null 2>&1; then
 		echo "rish"
-	elif command -v adb >/dev/null 2>&1; then
+	elif command -v adb >/dev/null 2>&1 && [ -n "$(adb devices 2>/dev/null | sed -n '2p')" ]; then
 		echo "adb"
+	elif [ -x "$PREFIX/bin/am" ] || command -v am >/dev/null 2>&1; then
+		echo "am"
 	fi
 }
 
@@ -148,63 +149,51 @@ fi
 # goes through a shell, and only that one needs the quoting.
 EXTRA="io.github.crashedsystem.sdir.START_PATH"
 TOKEN_EXTRA="io.github.crashedsystem.sdir.TOKEN"
+# Capture the output rather than discarding it: `am` reports its two visible failures there and
+# exits 0 regardless, so the exit code says nothing.
 case "$HOW" in
 	am)
 		# -f 0x20000000 is FLAG_ACTIVITY_SINGLE_TOP. Without it, `am start` against a
 		# singleTask activity can bring the task forward without delivering the new intent,
-		# and the folder does not change - which looked like sdir being broken.
-		am start -n "$PKG/.MainActivity" -f 0x20000000 -e "$EXTRA" "$TARGET" \
-			-e "$TOKEN_EXTRA" "$TOKEN" >/dev/null 2>&1 \
-			|| die "앱을 열지 못했습니다"
+		# and the folder does not change.
+		AM_OUT=$(am start -n "$PKG/.MainActivity" -f 0x20000000 -e "$EXTRA" "$TARGET" \
+			-e "$TOKEN_EXTRA" "$TOKEN" 2>&1)
 		;;
 	rish)
 		# Single quotes inside single quotes: the path is inside a shell string here.
 		quoted=$(printf '%s' "$TARGET" | sed "s/'/'\\''/g")
-		rish -c "am start -n '$PKG/.MainActivity' -e '$EXTRA' '$quoted' -e '$TOKEN_EXTRA' '$TOKEN'" >/dev/null 2>&1 \
-			|| die "앱을 열지 못했습니다"
+		AM_OUT=$(rish -c "am start -n '$PKG/.MainActivity' -e '$EXTRA' '$quoted' -e '$TOKEN_EXTRA' '$TOKEN'" 2>&1)
 		;;
 	adb)
-		adb shell am start -n "$PKG/.MainActivity" -e "$EXTRA" "$TARGET" \
-			-e "$TOKEN_EXTRA" "$TOKEN" >/dev/null 2>&1 \
-			|| die "앱을 열지 못했습니다"
+		AM_OUT=$(adb shell am start -n "$PKG/.MainActivity" -e "$EXTRA" "$TARGET" \
+			-e "$TOKEN_EXTRA" "$TOKEN" 2>&1)
 		;;
 	*)
 		die "앱을 실행할 방법이 없습니다 (termux-am, rish, adb 중 하나 필요)"
 		;;
 esac
 
-# Confirm the app actually started. `am start` exits 0 even when Android refuses the launch
-# (Background activity launch blocked), so a script that trusts the exit code reports success
-# while nothing happened.
+# Judge the launch by what `am` printed.
 #
-# The check needs `dumpsys`, which is not a Termux binary - it lives behind rish (or adb). Without
-# one of those there is no way to tell, so the check is skipped rather than guessed: a false
-# "failed" on a launch that worked is worse than no check.
-sleep 1.2
-if [ "$HOW" = "rish" ] || [ "$HOW" = "adb" ]; then
-  if [ "$HOW" = "rish" ]; then
-    RUNNING=$(rish -c "dumpsys activity activities" 2>/dev/null \
-      | grep -c "topResumedActivity.*$PKG")
-  else
-    RUNNING=$(adb shell dumpsys activity activities 2>/dev/null \
-      | grep -c "topResumedActivity.*$PKG")
-  fi
-else
-  RUNNING=1   # `am` with no dumpsys available: assume the launch was allowed
-fi
+# There is no reliable way to check from Termux whether the app actually came up:
+#   - `dumpsys` is not a Termux binary; it only exists behind rish/adb.
+#   - `cmd activity` from this uid answers "Not a data message".
+#   - /proc is unreadable for other uids on this Android.
+#
+# What `am` does tell us is the two failure modes it can see: an activity that does not exist
+# prints "Error type 3", and a malformed intent prints "Error:". Background-launch blocking
+# prints nothing at all - Android refuses silently - so that one cannot be detected here, and
+# pretending otherwise is what made this command report success while nothing opened.
+case "$AM_OUT" in
+	*"Error type 3"*|*"does not exist"*|*"Error:"*)
+		cat >&2 <<EOF
+sdir: 앱을 열지 못했습니다.
+$(printf '%s\n' "$AM_OUT" | sed 's/^/  /')
 
-if [ "${RUNNING:-0}" -eq 0 ]; then
-	cat >&2 <<'BLOCKED'
-sdir: 앱을 띄우지 못했습니다.
-
-Android 14 부터는 백그라운드에 있는 앱(Termux 포함)이 다른 앱의 화면을 띄울 수 없습니다.
-시스템이 조용히 거부하고 `am start` 는 성공으로 끝납니다.
-
-해결: Termux 를 화면에 띄운 상태에서 실행하세요. 터미널이 보이면 Termux 가 포그라운드라
-허용됩니다. (이전에는 rish 를 썼는데, shell uid 는 이 제한을 면제받기 때문에 문제가
-드러나지 않았습니다.)
-BLOCKED
-	exit 1
-fi
+앱이 설치되어 있는지 확인하세요:  pm list packages | grep sdir
+EOF
+		exit 1
+		;;
+esac
 
 printf 'sdir: %s\n' "$TARGET"
