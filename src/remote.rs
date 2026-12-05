@@ -169,17 +169,21 @@ fn sftp_batch(host: &Host, commands: &[String]) -> Result<String, String> {
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
 
-    // sftp exits 0 even when individual commands fail; the message is on stderr.
-    if !out.status.success() || stderr.contains("not found") || stderr.contains("Permission denied")
-        || stderr.contains("No such file")
-    {
+    // sftp exits 0 even when a command inside the batch failed; the message goes to stderr.
+    // Returning both lets the caller decide: a listing wants stdout and does not care that `ls`
+    // was already fine, while a mutation wants to know. Reporting Err on any stderr made a
+    // delete that had worked look like a failure.
+    if !out.status.success() {
         let message = stderr.trim();
-        if !message.is_empty() {
-            return Err(message.to_string());
-        }
-        if !out.status.success() {
-            return Err(format!("sftp 실패 (종료 코드 {:?})", out.status.code()));
-        }
+        return Err(if message.is_empty() {
+            format!("sftp 실패 (종료 코드 {:?})", out.status.code())
+        } else {
+            message.to_string()
+        });
+    }
+    if !stderr.trim().is_empty() && stdout.trim().is_empty() {
+        // No output and an error: nothing useful happened.
+        return Err(stderr.trim().to_string());
     }
     Ok(stdout)
 }
@@ -465,7 +469,26 @@ fn remote_write(config: &Config, req: &Request, op: Op) -> Response {
             let parent = parent_of(path).unwrap_or_else(|| ".".to_string());
             vec![format!("rename {} {}", quote(path), quote(&format!("{parent}/{name}")))]
         }
-        Op::Delete => vec![format!("rm {}", quote(path))],
+        Op::Delete => {
+            // sftp's `rm` removes files and `rmdir` removes folders, and one of the two always
+            // fails. Two separate batches rather than one: a failed command aborts the rest of
+            // its batch on some servers, so "try both in one batch" deletes nothing.
+            let _ = sftp_batch(&host, &[format!("rm {}", quote(path))]);
+            let _ = sftp_batch(&host, &[format!("rmdir {}", quote(path))]);
+            // Confirm rather than trust: the answer is whether the path still lists. A failed
+            // `ls` is the success case - there is nothing there to list - so an error is
+            // treated as "gone" rather than as "unknown".
+            let gone = match sftp_batch(&host, &[format!("ls {}", quote(path))]) {
+                Ok(out) => out.trim().is_empty() || out.contains("not found"),
+                Err(_) => true,
+            };
+            return if gone {
+                logf(&format!("remote delete {} on {}", path, host.name));
+                Response::ok(json!({ "path": path }))
+            } else {
+                Response::server_error(&format!("지울 수 없습니다: {path}"))
+            };
+        }
     };
 
     match sftp_batch(&host, &commands) {
@@ -477,7 +500,20 @@ fn remote_write(config: &Config, req: &Request, op: Op) -> Response {
             }, path, host.name));
             Response::ok(json!({ "path": path }))
         }
-        Err(e) => Response::server_error(&e),
+        Err(e) => {
+            // rm-then-rmdir: one of the two always fails. Ask the server whether the path is
+            // still there before reporting a failure, rather than trusting the batch's stderr.
+            let check = sftp_batch(&host, &[format!("ls {}", quote(path))]);
+            let still_there = check.map(|o| !o.trim().is_empty()).unwrap_or(true);
+            if matches!(op, Op::Delete) && !still_there {
+                return Response::ok(json!({ "path": path }));
+            }
+            Response::server_error(&format!("remote {} {}: {}", match op {
+                Op::Mkdir => "mkdir",
+                Op::Rename => "rename",
+                Op::Delete => "delete",
+            }, path, e))
+        }
     }
 }
 

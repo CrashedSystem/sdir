@@ -393,26 +393,74 @@ final class Api {
         }
     }
 
-    void mkdir(String parent, String name) throws IOException {
-        post("/api/mkdir", obj("path", parent, "name", name));
+    // Every mutating call takes `host`: null for the phone, a host name for a remote machine.
+    // One signature, so the activity never branches on where the folder is.
+
+    void mkdir(String host, String parent, String name) throws IOException {
+        if (host == null) {
+            post("/api/mkdir", obj("path", parent, "name", name));
+        } else {
+            post("/api/hosts/mkdir", obj("host", host, "path", parent, "name", name));
+        }
     }
 
-    String rename(String path, String name) throws IOException {
-        JSONObject o = post("/api/rename", obj("path", path, "name", name));
+    String rename(String host, String path, String name) throws IOException {
+        JSONObject o = host == null
+                ? post("/api/rename", obj("path", path, "name", name))
+                : post("/api/hosts/rename", obj("host", host, "path", path, "name", name));
         return o.optString("path", path);
     }
 
-    void delete(List<String> paths) throws IOException {
-        JSONArray arr = new JSONArray();
-        for (String p : paths) {
-            arr.put(p);
+    void delete(String host, List<String> paths) throws IOException {
+        if (host == null) {
+            JSONArray arr = new JSONArray();
+            for (String p : paths) {
+                arr.put(p);
+            }
+            post("/api/delete", obj("paths", arr));
+            return;
         }
-        post("/api/delete", obj("paths", arr));
+        // sftp has no multi-file delete, so one call per path. A failure on one is reported and
+        // the rest still run, which is what a user selecting five files and losing one expects.
+        IOException first = null;
+        for (String p : paths) {
+            try {
+                post("/api/hosts/delete", obj("host", host, "path", p));
+            } catch (IOException e) {
+                if (first == null) {
+                    first = e;
+                }
+            }
+        }
+        if (first != null) {
+            throw first;
+        }
     }
 
-    String copyOrMove(String path, String dest, boolean move) throws IOException {
-        JSONObject o = post(move ? "/api/move" : "/api/copy", obj("path", path, "dest", dest));
-        return o.optString("path", dest);
+    /**
+     * Copy or move, within one machine or across two.
+     *
+     * <p>`fromHost` and `toHost` are null for the phone. When exactly one is set the transfer
+     * is an upload or a download; when both are set the daemon stages it through its own temp
+     * directory, because sftp cannot copy between two servers in one connection.
+     */
+    String copyOrMove(String fromHost, String path, String toHost, String dest, boolean move)
+            throws IOException {
+        if (fromHost == null && toHost == null) {
+            JSONObject o = post(move ? "/api/move" : "/api/copy",
+                    obj("path", path, "dest", dest));
+            return o.optString("path", dest);
+        }
+        JSONObject body = obj("from", path, "to", dest);
+        if (fromHost != null) {
+            body = obj("from_host", fromHost, "from", path, "to", dest);
+        }
+        if (toHost != null) {
+            body = obj("from_host", fromHost == null ? "" : fromHost,
+                    "to_host", toHost, "from", path, "to", dest);
+        }
+        JSONObject o = post(move ? "/api/hosts/move" : "/api/hosts/copy", body);
+        return o.optString("to", dest);
     }
 
     /** Asks the daemon to unpack an archive beside itself. Returns the job record. */

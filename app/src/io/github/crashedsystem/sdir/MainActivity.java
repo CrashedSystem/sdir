@@ -75,6 +75,8 @@ public final class MainActivity extends Activity {
     private boolean writableHere = true;
     /** The machine being browsed, or null for this phone. */
     private String currentHost;
+    /** The machine the clipboard's files came from, so a paste knows whether to upload. */
+    private String clipboardHost;
     /** Files waiting for a folder to be pasted into. Lives as long as the screen does. */
     private final Clipboard clipboard = new Clipboard();
     /** Open tabs, in strip order. Never empty: closing the last one opens the start folder. */
@@ -377,7 +379,9 @@ public final class MainActivity extends Activity {
                 closeDrawer();
                 currentHost = host.name;
                 trail.clear();
-                trail.push("");
+                // "" means the remote home, which the listing resolves. The trail records the
+                // resolved path so back does not land on an empty string.
+                trail.push(host.name + ":");
                 load("");
             });
             return row;
@@ -476,6 +480,13 @@ public final class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ listing
 
+    /**
+     * Open a folder on the current machine.
+     *
+     * <p>An empty path means the remote home. The trail entry is written as "host:path" so a
+     * back step returns to the same machine, not to whatever the phone has at that path - the
+     * two machines have different filesystems and the same path on both is normal.
+     */
     private void load(String path) {
         load(path, false);
     }
@@ -546,74 +557,87 @@ public final class MainActivity extends Activity {
      * the trailing ones. The last chips are where you are; the first are context you already
      * know, and a horizontal scroll reaches them.
      */
+    /**
+     * The breadcrumb: the tail of the path, with the current folder left out.
+     *
+     * <p>Three things it used to do wrong. It repeated the folder name the title already shows
+     * (`home` twice, one above the other). It always drew a leading `/` chip that goes nowhere a
+     * file manager's user wants to go. And it never collapsed, so a Termux path spent a fifth of
+     * the screen on `data / data / com.termux`.
+     *
+     * <p>Now it shows at most two ancestors, each tappable, starting with an ellipsis when there
+     * are more. The current folder is the title, so it is not here.
+     */
     private void buildCrumbs(String path) {
         crumbs.removeAllViews();
+        if (path == null || path.isEmpty()) {
+            return;
+        }
 
         List<String[]> segments = new ArrayList<>();
-        String[] raw = path.split("/");
         StringBuilder accumulate = new StringBuilder();
-        for (String segment : raw) {
+        for (String segment : path.split("/")) {
             if (segment.isEmpty()) {
                 continue;
             }
             accumulate.append('/').append(segment);
             segments.add(new String[]{segment, accumulate.toString()});
         }
-        if (segments.isEmpty()) {
-            // "/" itself.
-            segments.add(new String[]{"/", "/"});
+        if (segments.size() <= 1) {
+            // At the root there is nothing above to show, and a lone "/" chip is a dead end.
+            return;
         }
 
-        // Long paths: keep the tail, which is where the user is. The dropped head is replaced
-        // by the root chip so the crumb still starts at a real place.
-        int maxChips = 5;
-        int from = Math.max(0, segments.size() - maxChips);
-        boolean dropped = from > 0;
-
-        if (dropped) {
-            addChip("/", "/", false);
+        // The last segment is the current folder: shown as the title, so it is dropped here.
+        int lastAncestor = segments.size() - 2;
+        int from = Math.max(0, lastAncestor - 1);
+        if (from > 0) {
+            // More than two ancestors: an ellipsis that jumps to the one just above them.
+            TextView more = new TextView(this);
+            more.setText("…");
+            more.setTextSize(12);
+            more.setTextColor(getColor(R.color.fg_faint));
+            more.setPadding(dp(4), dp(2), dp(4), dp(2));
+            final String target = segments.get(from - 1)[1];
+            more.setOnClickListener(v -> jumpTo(target));
+            crumbs.addView(more);
+            crumbs.addView(separator());
         }
 
-        for (int index = 0; index < segments.size(); index++) {
-            if (index < from) {
-                continue;
+        for (int i = from; i <= lastAncestor; i++) {
+            if (i > from) {
+                crumbs.addView(separator());
             }
-            boolean last = index == segments.size() - 1;
-            addChip(segments.get(index)[0], segments.get(index)[1], last);
+            TextView chip = new TextView(this);
+            chip.setText(segments.get(i)[0]);
+            chip.setTextSize(12);
+            chip.setMaxLines(1);
+            chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            chip.setPadding(dp(5), dp(2), dp(5), dp(2));
+            chip.setTextColor(getColor(R.color.accent));
+            final String target = segments.get(i)[1];
+            chip.setOnClickListener(v -> jumpTo(target));
+            crumbs.addView(chip);
         }
     }
 
-    /** One clickable crumb. The current folder is bold and not a link. */
-    private void addChip(String label, String target, boolean current) {
-        TextView chip = new TextView(this);
-        chip.setText(label);
-        chip.setTextSize(12);
-        chip.setMaxLines(1);
-        chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        chip.setPadding(dp(7), dp(3), dp(7), dp(3));
-        chip.setTextColor(getColor(current ? R.color.fg : R.color.accent));
-        if (current) {
-            chip.setTypeface(Typeface.DEFAULT_BOLD);
-        } else {
-            chip.setOnClickListener(v -> {
-                trail.truncateTo(target);
-                if (!trail.canGoBack() && !currentPath.equals(target)) {
-                    trail.clear();
-                    trail.push(target);
-                }
-                load(target);
-            });
-        }
-        crumbs.addView(chip);
+    private TextView separator() {
+        TextView sep = new TextView(this);
+        sep.setText("/");
+        sep.setTextSize(12);
+        sep.setTextColor(getColor(R.color.fg_faint));
+        sep.setPadding(dp(1), 0, dp(1), 0);
+        return sep;
+    }
 
-        if (!current) {
-            TextView separator = new TextView(this);
-            separator.setText("/");
-            separator.setTextSize(12);
-            separator.setTextColor(getColor(R.color.fg_faint));
-            separator.setPadding(dp(1), 0, dp(1), 0);
-            crumbs.addView(separator);
+    /** Move to an ancestor, keeping the back history honest. */
+    private void jumpTo(String target) {
+        trail.truncateTo(target);
+        if (!trail.canGoBack() && !currentPath.equals(target)) {
+            trail.clear();
+            trail.push(target);
         }
+        load(target);
     }
 
     /**
@@ -638,13 +662,22 @@ public final class MainActivity extends Activity {
         writableHere = home || shared;
     }
 
+    /**
+     * The status line: item count on one side, size on the other.
+     *
+     * <p>It used to say "13개 폴더, 5개 파일" on the left and "327 B · 항목 18" on the right - the
+     * same count twice in two vocabularies, and a total size that means nothing for a folder
+     * listing (a folder has no size until it is walked). "18개 항목" and the sum of the files
+     * that are actually listed is what a file manager's status bar says.
+     */
     private void updateStatus(Api.Listing listing) {
-        statusLeft.setText(Fmt.count(listing.dirs, listing.files));
+        int total = listing.entries.size();
+        statusLeft.setText(total + "개 항목");
         long bytes = 0;
         for (Api.Entry entry : listing.entries) {
             bytes += entry.size;
         }
-        statusRight.setText(bytes > 0 ? Fmt.size(bytes) + " · 항목 " + listing.entries.size() : "");
+        statusRight.setText(bytes > 0 ? Fmt.size(bytes) : "");
     }
 
     private void updateEmpty(boolean isEmpty) {
@@ -767,7 +800,8 @@ public final class MainActivity extends Activity {
     }
 
     private void enter(String path) {
-        trail.push(path);
+        // The trail remembers the machine, so back returns to the same one.
+        trail.push(currentHost == null ? path : currentHost + ":" + path);
         load(path);
     }
 
@@ -1225,6 +1259,26 @@ public final class MainActivity extends Activity {
         renderTabs();
     }
 
+    /**
+     * Put the trail entry into effect: a "host:path" entry switches machine, a plain path stays
+     * on the phone.
+     */
+    private void applyTrailEntry(String entry) {
+        if (entry == null) {
+            return;
+        }
+        int cut = entry.indexOf(':');
+        // A Windows remote path starts with "/C:/...", so the colon test is only a host when the
+        // part before it has no slash.
+        if (cut > 0 && !entry.substring(0, cut).contains("/")) {
+            currentHost = entry.substring(0, cut);
+            load(entry.substring(cut + 1));
+        } else {
+            currentHost = null;
+            load(entry);
+        }
+    }
+
     /** The active tab, created on demand so nothing below has to null-check. */
     private Tab tab() {
         if (activeTab == null) {
@@ -1305,6 +1359,7 @@ public final class MainActivity extends Activity {
             return;
         }
         clipboard.set(mode, paths);
+        clipboardHost = currentHost;
         clearSelection();
         updatePasteBar();
         toast(mode == Clipboard.Mode.CUT
@@ -1334,6 +1389,12 @@ public final class MainActivity extends Activity {
             toast("읽기 전용 폴더에는 붙여넣을 수 없습니다");
             return;
         }
+        if (currentHost != null && currentPath.isEmpty()) {
+            // A remote tab at "" has not resolved its home yet; pasting into "" would write to
+            // the remote's working directory, which is not the same place.
+            toast("폴더를 연 뒤에 붙여넣으세요");
+            return;
+        }
         List<String> targets = clipboard.paths();
         boolean cut = clipboard.isCut();
         String destination = currentPath;
@@ -1342,7 +1403,7 @@ public final class MainActivity extends Activity {
             List<String> failed = new ArrayList<>();
             for (String path : targets) {
                 try {
-                    api.copyOrMove(path, destination, cut);
+                    api.copyOrMove(clipboardHost, path, currentHost, destination, cut);
                     done++;
                 } catch (Exception e) {
                     failed.add(Fmt.baseName(path) + ": " + e.getMessage());
@@ -1474,7 +1535,7 @@ public final class MainActivity extends Activity {
 
     private void promptNewFolder() {
         promptName("새 폴더", "", name -> Io.write(() -> {
-            api.mkdir(currentPath, name);
+            api.mkdir(currentHost, currentPath, name);
             return name;
         }, created -> {
             load(currentPath, true);
@@ -1484,6 +1545,9 @@ public final class MainActivity extends Activity {
 
     private void promptNewFile() {
         promptName("새 파일", "", name -> Io.write(() -> {
+            if (currentHost != null) {
+                throw new java.io.IOException("원격에서는 빈 파일을 만들 수 없습니다");
+            }
             api.writeText(currentPath + "/" + name, "", false);
             return name;
         }, created -> {
@@ -1503,7 +1567,7 @@ public final class MainActivity extends Activity {
         }
         String path = paths.get(0);
         promptName("이름 변경", Fmt.baseName(path), name -> Io.write(() -> {
-            api.rename(path, name);
+            api.rename(currentHost, path, name);
             return name;
         }, renamed -> {
             clearSelection();
@@ -1523,7 +1587,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("삭제", (d, w) -> {
                     List<String> targets = new ArrayList<>(paths);
                     Io.write(() -> {
-                        api.delete(targets);
+                        api.delete(currentHost, targets);
                         return targets.size();
                     }, count -> {
                         clearSelection();
@@ -1772,7 +1836,7 @@ public final class MainActivity extends Activity {
                 load(currentPath, true);
                 break;
             case LOAD:
-                load(step.path);
+                applyTrailEntry(step.path);
                 break;
             case EXIT:
             default:
